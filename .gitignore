@@ -1,0 +1,45 @@
+# --- SISTEMA E AMBIENTE ---
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+
+# --- VARIABILI D'AMBIENTE E SEGRETI ---
+.env
+.env.*
+!.env.example
+
+# --- BACKEND PHP & COMPOSER ---
+/backend/vendor/
+vendor/
+composer.phar
+
+# --- MOBILE (React Native / Expo / Node) ---
+node_modules/
+.expo/
+.expo-shared/
+dist/
+web-build/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+# --- MOBILE (Android / iOS / Flutter nativi) ---
+mobile/android/.gradle/
+mobile/android/app/build/
+mobile/android/local.properties
+mobile/ios/Pods/
+mobile/ios/build/
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/build/
+
+# --- DATABASE / DOCKER LOCALE ---
+*.sqlite
+*.db
+data/
