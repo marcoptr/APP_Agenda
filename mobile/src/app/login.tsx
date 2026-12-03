@@ -1,0 +1,165 @@
+import React, { useEffect, useState } from 'react';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Pressable } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { API_BASE_URL } from '../config/api';
+import { useAuth } from '../context/AuthContext';
+
+const LOGIN_STORAGE_KEY = 'login.rememberedUsername';
+
+export default function LoginScreen() {
+  const [username, setUsername] = useState('');
+  const [ricordaUsername, setRicordaUsername] = useState(false);
+  const [preferenzeCaricate, setPreferenzeCaricate] = useState(false);
+  const [errorePreferenzeLettura, setErrorePreferenzeLettura] = useState(false);
+  const [errorePreferenze, setErrorePreferenze] = useState('');
+  const [password, setPassword] = useState('');
+  const [errore, setErrore] = useState('');
+  const [loading, setLoading] = useState(false);
+  const { login } = useAuth();
+
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(LOGIN_STORAGE_KEY)
+      .then((savedUsername) => {
+        if (mounted && savedUsername) {
+          setUsername(savedUsername);
+          setRicordaUsername(true);
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setErrorePreferenzeLettura(true);
+          setErrorePreferenze('Impossibile leggere le preferenze di accesso.');
+        }
+      })
+      .finally(() => {
+        if (mounted) setPreferenzeCaricate(true);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!preferenzeCaricate || errorePreferenzeLettura || !ricordaUsername) return;
+    let mounted = true;
+    const operation = username
+      ? AsyncStorage.setItem(LOGIN_STORAGE_KEY, username)
+      : AsyncStorage.removeItem(LOGIN_STORAGE_KEY);
+    operation.catch(() => {
+      if (mounted) setErrorePreferenze('Impossibile salvare lo username su questo dispositivo.');
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [errorePreferenzeLettura, preferenzeCaricate, ricordaUsername, username]);
+
+  const handleLogin = async () => {
+    setErrore('');
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/login.php`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        setErrore(data.error || 'Errore durante il login');
+      } else {
+        setPassword('');
+        login(data.utente, data.token);
+      }
+    } catch {
+      setErrore('Impossibile contattare il server');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.card}>
+        <Text style={styles.title}>Benvenuto</Text>
+        <Text style={styles.subtitle}>Accedi al pannello gestionale</Text>
+
+        {errore ? <Text style={styles.error}>{errore}</Text> : null}
+
+        <Text style={styles.label}>Username o Email</Text>
+        <TextInput
+          style={styles.input}
+          value={username}
+          onChangeText={setUsername}
+          autoCapitalize="none"
+          autoComplete="username"
+          editable={preferenzeCaricate}
+          placeholder="Inserisci username o email"
+        />
+
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{
+            checked: ricordaUsername,
+            disabled: !preferenzeCaricate || errorePreferenzeLettura,
+          }}
+          disabled={!preferenzeCaricate || errorePreferenzeLettura}
+          onPress={() => {
+            const nuovoValore = !ricordaUsername;
+            setRicordaUsername(nuovoValore);
+            if (!nuovoValore && preferenzeCaricate && !errorePreferenzeLettura) {
+              AsyncStorage.removeItem(LOGIN_STORAGE_KEY).catch(() => {
+                setErrorePreferenze('Impossibile cancellare lo username salvato.');
+              });
+            }
+          }}
+          style={styles.rememberRow}
+        >
+          <View style={[styles.checkbox, ricordaUsername && styles.checkboxChecked]}>
+            {ricordaUsername ? <Text style={styles.checkboxMark}>✓</Text> : null}
+          </View>
+          <Text style={styles.rememberText}>Ricorda username o email su questo dispositivo</Text>
+        </Pressable>
+
+        <Text style={styles.label}>Password</Text>
+        <TextInput
+          style={styles.input}
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          autoComplete="current-password"
+          placeholder="Inserisci la password"
+        />
+
+        <TouchableOpacity style={styles.button} onPress={handleLogin} disabled={loading}>
+          {loading ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.buttonText}>Accedi</Text>
+          )}
+        </TouchableOpacity>
+        {errorePreferenze ? <Text style={styles.preferenceError}>{errorePreferenze}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f1f5f9', padding: 20 },
+  card: { width: '100%', maxWidth: 400, backgroundColor: '#fff', padding: 24, borderRadius: 12, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 10, elevation: 4 },
+  title: { fontSize: 26, fontWeight: 'bold', color: '#0f172a', marginBottom: 4 },
+  subtitle: { fontSize: 14, color: '#64748b', marginBottom: 20 },
+  label: { fontSize: 14, fontWeight: '600', color: '#334155', marginBottom: 6 },
+  input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 12, marginBottom: 16, fontSize: 16 },
+  rememberRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: -4, marginBottom: 16 },
+  checkbox: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#94a3b8', borderRadius: 4, backgroundColor: '#fff' },
+  checkboxChecked: { borderColor: '#2563eb', backgroundColor: '#2563eb' },
+  checkboxMark: { color: '#fff', fontSize: 14, fontWeight: '700', lineHeight: 18 },
+  rememberText: { flex: 1, color: '#334155', fontSize: 14 },
+  button: { backgroundColor: '#2563eb', padding: 14, borderRadius: 8, alignItems: 'center', marginTop: 8 },
+  buttonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  error: { backgroundColor: '#fee2e2', color: '#b91c1c', padding: 10, borderRadius: 6, marginBottom: 16, textAlign: 'center' },
+  preferenceError: { marginTop: 12, color: '#b91c1c', fontSize: 13, textAlign: 'center' },
+});

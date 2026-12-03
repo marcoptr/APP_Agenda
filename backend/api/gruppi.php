@@ -1,0 +1,569 @@
+<?php
+require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../auth/token.php';
+
+$utenteCorrente = verificaToken();
+$idUtente = (int)($utenteCorrente['id'] ?? 0);
+$isAdminSistema = (int)($utenteCorrente['id_ruolo'] ?? 0) === 1;
+$method = $_SERVER['REQUEST_METHOD'];
+$jsonInput = json_decode(file_get_contents('php://input'), true);
+$input = is_array($jsonInput) ? $jsonInput : ($method === 'POST' ? $_POST : []);
+$azione = $_GET['azione'] ?? $input['azione'] ?? '';
+
+function erroreGruppi(int $status, string $messaggio): never
+{
+    http_response_code($status);
+    echo json_encode(['error' => $messaggio]);
+    exit;
+}
+
+function verificaAmministratoreApp(bool $isAdminSistema): void
+{
+    if (!$isAdminSistema) {
+        erroreGruppi(403, 'Operazione riservata agli amministratori dell’APP');
+    }
+}
+
+function idGruppoValido(mixed $value): int
+{
+    $id = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($id === false) {
+        erroreGruppi(400, 'Identificativo gruppo non valido');
+    }
+    return $id;
+}
+
+function verificaAmministratoreGruppo(PDO $pdo, int $idUtente, int $idGruppo, bool $isAdminSistema): void
+{
+    $stmtGruppo = $pdo->prepare('SELECT id FROM gruppi WHERE id = :id');
+    $stmtGruppo->execute([':id' => $idGruppo]);
+    if (!$stmtGruppo->fetchColumn()) {
+        erroreGruppi(404, 'Gruppo non trovato');
+    }
+    if ($isAdminSistema) {
+        return;
+    }
+    $stmt = $pdo->prepare(
+        'SELECT 1 FROM gruppi_utenti WHERE id_gruppo = :gruppo AND id_utente = :utente AND id_ruolo = 1'
+    );
+    $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtente]);
+    if (!$stmt->fetchColumn()) {
+        erroreGruppi(403, 'Operazione riservata agli amministratori del gruppo');
+    }
+}
+
+function validaDatiGruppo(array $input): array
+{
+    $titolo = trim(is_string($input['titolo'] ?? null) ? $input['titolo'] : '');
+    $descrizione = trim(is_string($input['descrizione'] ?? null) ? $input['descrizione'] : '');
+    $icona = trim(is_string($input['icona'] ?? null) ? $input['icona'] : '');
+    $link = trim(is_string($input['link_esterno'] ?? null) ? $input['link_esterno'] : '');
+
+    if ($titolo === '' || mb_strlen($titolo) > 150) {
+        erroreGruppi(400, 'Il titolo è obbligatorio e non può superare 150 caratteri');
+    }
+    if (mb_strlen($descrizione) > 10000 || mb_strlen($icona) > 40) {
+        erroreGruppi(400, 'Descrizione o icona non valida');
+    }
+    if ($link !== '' && (
+        filter_var($link, FILTER_VALIDATE_URL) === false
+        || !in_array(strtolower((string)parse_url($link, PHP_URL_SCHEME)), ['http', 'https'], true)
+        || mb_strlen($link) > 2048
+    )) {
+        erroreGruppi(400, 'Il link esterno deve essere un URL HTTP o HTTPS valido');
+    }
+
+    return [
+        'titolo' => $titolo,
+        'descrizione' => $descrizione === '' ? null : $descrizione,
+        'icona' => $icona === '' ? null : $icona,
+        'link_esterno' => $link === '' ? null : $link,
+    ];
+}
+
+function salvaIconaGruppo(): ?array
+{
+    $upload = $_FILES['icona'] ?? null;
+    if (!is_array($upload) || ($upload['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if (($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        erroreGruppi(400, 'Caricamento dell’icona non riuscito');
+    }
+
+    $filePath = $upload['tmp_name'] ?? null;
+    $fileSize = $upload['size'] ?? null;
+    if (
+        !is_string($filePath)
+        || !is_uploaded_file($filePath)
+        || !is_int($fileSize)
+        || $fileSize < 1
+        || $fileSize > 2 * 1024 * 1024
+    ) {
+        erroreGruppi(400, 'L’icona non deve superare 2 MB');
+    }
+
+    $mimeType = (new finfo(FILEINFO_MIME_TYPE))->file($filePath);
+    $imageDetails = @getimagesize($filePath);
+    if (
+        !in_array($mimeType, ['image/jpeg', 'image/png'], true)
+        || $imageDetails === false
+        || $imageDetails['mime'] !== $mimeType
+        || $imageDetails[0] !== $imageDetails[1]
+    ) {
+        erroreGruppi(400, 'Seleziona un’immagine PNG o JPG quadrata e valida');
+    }
+
+    $directory = getenv('APP_MEDIA_PATH') ?: '/var/lib/app-media';
+    if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+        erroreGruppi(500, 'Impossibile preparare la cartella delle icone');
+    }
+
+    $extension = $mimeType === 'image/png' ? 'png' : 'jpg';
+    $filename = bin2hex(random_bytes(16)) . '.' . $extension;
+    $path = $directory . '/' . $filename;
+    if (!move_uploaded_file($filePath, $path)) {
+        erroreGruppi(500, 'Impossibile salvare l’icona caricata');
+    }
+    if (!chmod($path, 0644)) {
+        if (!unlink($path)) {
+            error_log('Unable to remove group icon after chmod failure: ' . $path);
+        }
+        erroreGruppi(500, 'Impossibile impostare i permessi dell’icona');
+    }
+
+    return ['filename' => $filename, 'path' => $path];
+}
+
+function eliminaIconaGruppo(mixed $filename): void
+{
+    if (
+        !is_string($filename)
+        || !preg_match('/\A[a-f0-9]{32}\.(?:png|jpg)\z/D', $filename)
+    ) {
+        return;
+    }
+
+    $path = (getenv('APP_MEDIA_PATH') ?: '/var/lib/app-media') . '/' . $filename;
+    if (is_file($path) && !unlink($path)) {
+        error_log('Unable to remove replaced group icon: ' . $path);
+    }
+}
+
+$stmtUtente = $pdo->prepare('SELECT id FROM utenti WHERE id = :id AND attivo = 1');
+$stmtUtente->execute([':id' => $idUtente]);
+if (!$stmtUtente->fetchColumn()) {
+    erroreGruppi(403, 'Account non attivo');
+}
+
+switch ($method) {
+    case 'GET':
+        if ($azione === 'ruoli') {
+            verificaAmministratoreApp($isAdminSistema);
+            $stmt = $pdo->query('SELECT id, nome, descrizione FROM ruoli ORDER BY id');
+            echo json_encode($stmt->fetchAll());
+            break;
+        }
+
+        if ($azione === 'membri' || $azione === 'utenti_disponibili') {
+            verificaAmministratoreApp($isAdminSistema);
+            $idGruppo = idGruppoValido($_GET['id_gruppo'] ?? null);
+            verificaAmministratoreGruppo($pdo, $idUtente, $idGruppo, $isAdminSistema);
+
+            if ($azione === 'membri') {
+                $stmt = $pdo->prepare("
+                    SELECT u.id, u.username, u.email, u.nome, u.cognome, gu.id_ruolo,
+                           r.nome AS ruolo_nome, r.descrizione AS ruolo_descrizione
+                    FROM gruppi_utenti gu
+                    JOIN utenti u ON u.id = gu.id_utente
+                    JOIN ruoli r ON r.id = gu.id_ruolo
+                    WHERE gu.id_gruppo = :gruppo
+                    ORDER BY gu.id_ruolo ASC, u.nome, u.cognome
+                ");
+            } else {
+                $stmt = $pdo->prepare("
+                    SELECT u.id, u.username, u.nome, u.cognome
+                    FROM utenti u
+                    WHERE u.attivo = 1
+                      AND NOT EXISTS (
+                          SELECT 1 FROM gruppi_utenti gu
+                          WHERE gu.id_gruppo = :gruppo AND gu.id_utente = u.id
+                      )
+                    ORDER BY u.nome, u.cognome
+                ");
+            }
+            $stmt->execute([':gruppo' => $idGruppo]);
+            echo json_encode($stmt->fetchAll());
+            break;
+        }
+
+        if (isset($_GET['id'])) {
+            $idGruppo = idGruppoValido($_GET['id']);
+            $stmt = $pdo->prepare("
+                SELECT g.id, g.titolo, g.descrizione, g.icona, g.link_esterno,
+                       gu.id_ruolo, r.descrizione AS ruolo_descrizione
+                FROM gruppi g
+                LEFT JOIN gruppi_utenti gu ON gu.id_gruppo = g.id AND gu.id_utente = :utente
+                LEFT JOIN ruoli r ON r.id = gu.id_ruolo
+                WHERE g.id = :gruppo
+            ");
+            $stmt->execute([':utente' => $idUtente, ':gruppo' => $idGruppo]);
+            $gruppo = $stmt->fetch();
+            if (!$gruppo) {
+                erroreGruppi(404, 'Gruppo non trovato');
+            }
+            if (!$isAdminSistema && $gruppo['id_ruolo'] === null) {
+                erroreGruppi(403, 'Non fai parte di questo gruppo');
+            }
+            echo json_encode($gruppo);
+            break;
+        }
+
+        $sql = "
+            SELECT g.id, g.titolo, g.descrizione, g.icona, g.link_esterno,
+                   gu.id_ruolo, r.descrizione AS ruolo_descrizione
+            FROM gruppi g
+            LEFT JOIN gruppi_utenti gu ON gu.id_gruppo = g.id AND gu.id_utente = :utente
+            LEFT JOIN ruoli r ON r.id = gu.id_ruolo
+        ";
+        if (!$isAdminSistema) {
+            $sql .= ' WHERE gu.id_utente IS NOT NULL';
+        }
+        $sql .= ' ORDER BY g.titolo, g.id';
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([':utente' => $idUtente]);
+        echo json_encode($stmt->fetchAll());
+        break;
+
+    case 'POST':
+        if ($azione === 'salva_gruppo') {
+            $idGruppo = null;
+            if (isset($input['id']) && $input['id'] !== '') {
+                $idGruppo = idGruppoValido($input['id']);
+                verificaAmministratoreGruppo($pdo, $idUtente, $idGruppo, $isAdminSistema);
+            } elseif (!$isAdminSistema) {
+                erroreGruppi(403, 'Creare un gruppo è riservato agli amministratori di sistema');
+            }
+
+            $nuovoGruppo = $idGruppo === null;
+            $gruppo = validaDatiGruppo($input);
+            $iconaPrecedente = null;
+            if ($idGruppo !== null) {
+                $stmt = $pdo->prepare('SELECT icona FROM gruppi WHERE id = :id');
+                $stmt->execute([':id' => $idGruppo]);
+                $iconaPrecedente = $stmt->fetchColumn();
+            }
+
+            $iconaCaricata = salvaIconaGruppo();
+            $icona = $iconaCaricata['filename']
+                ?? ((($input['rimuovi_icona'] ?? '') === '1') ? null : $iconaPrecedente);
+
+            try {
+                $pdo->beginTransaction();
+                if ($idGruppo === null) {
+                    $stmt = $pdo->prepare(
+                        'INSERT INTO gruppi (titolo, descrizione, icona, link_esterno) VALUES (:titolo, :descrizione, :icona, :link)'
+                    );
+                    $stmt->execute([
+                        ':titolo' => $gruppo['titolo'],
+                        ':descrizione' => $gruppo['descrizione'],
+                        ':icona' => $icona,
+                        ':link' => $gruppo['link_esterno'],
+                    ]);
+                    $idGruppo = (int)$pdo->lastInsertId();
+                    $stmt = $pdo->prepare(
+                        'INSERT INTO gruppi_utenti (id_gruppo, id_utente, id_ruolo) VALUES (:gruppo, :utente, 1)'
+                    );
+                    $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtente]);
+                } else {
+                    $stmt = $pdo->prepare(
+                        'UPDATE gruppi SET titolo = :titolo, descrizione = :descrizione, icona = :icona, link_esterno = :link WHERE id = :id'
+                    );
+                    $stmt->execute([
+                        ':titolo' => $gruppo['titolo'],
+                        ':descrizione' => $gruppo['descrizione'],
+                        ':icona' => $icona,
+                        ':link' => $gruppo['link_esterno'],
+                        ':id' => $idGruppo,
+                    ]);
+                }
+                $pdo->commit();
+            } catch (Throwable $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                if ($iconaCaricata !== null && is_file($iconaCaricata['path']) && !unlink($iconaCaricata['path'])) {
+                    error_log('Unable to remove unsaved group icon: ' . $iconaCaricata['path']);
+                }
+                throw $error;
+            }
+
+            if ($iconaPrecedente !== $icona) {
+                eliminaIconaGruppo($iconaPrecedente);
+            }
+            http_response_code($nuovoGruppo ? 201 : 200);
+            echo json_encode(['message' => 'Gruppo salvato', 'id' => $idGruppo, 'icona' => $icona]);
+            break;
+        }
+
+        if ($azione === 'membro') {
+            verificaAmministratoreApp($isAdminSistema);
+            $idGruppo = idGruppoValido($input['id_gruppo'] ?? null);
+            verificaAmministratoreGruppo($pdo, $idUtente, $idGruppo, $isAdminSistema);
+            $idRuoloGruppo = filter_var(
+                $input['id_ruolo'] ?? 2,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            $ruoloCheck = $pdo->prepare('SELECT id FROM ruoli WHERE id = :id');
+            $ruoloCheck->execute([':id' => $idRuoloGruppo]);
+            if (!$idRuoloGruppo || !$ruoloCheck->fetchColumn()) {
+                erroreGruppi(400, 'Seleziona un ruolo di gruppo valido');
+            }
+
+            $idUtenteGruppo = filter_var(
+                $input['id_utente'] ?? null,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            $nuovoUtente = null;
+            if (array_key_exists('id_utente', $input)) {
+                if ($idUtenteGruppo === false) {
+                    erroreGruppi(400, 'Identificativo utente non valido');
+                }
+            } else {
+                $username = trim(is_string($input['username'] ?? null) ? $input['username'] : '');
+                $email = trim(is_string($input['email'] ?? null) ? $input['email'] : '');
+                $nome = trim(is_string($input['nome'] ?? null) ? $input['nome'] : '');
+                $cognome = trim(is_string($input['cognome'] ?? null) ? $input['cognome'] : '');
+                $password = $input['password'] ?? null;
+                if (
+                    $username === '' || mb_strlen($username) > 50
+                    || !filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 150
+                    || $nome === '' || mb_strlen($nome) > 100
+                    || $cognome === '' || mb_strlen($cognome) > 100
+                    || !is_string($password) || strlen($password) < 8
+                ) {
+                    erroreGruppi(400, 'Compila i dati dell’account e usa una password di almeno 8 caratteri');
+                }
+                $nuovoUtente = [
+                    'username' => $username,
+                    'email' => $email,
+                    'nome' => $nome,
+                    'cognome' => $cognome,
+                    'password' => $password,
+                ];
+            }
+
+            $pdo->beginTransaction();
+            try {
+                if ($nuovoUtente !== null) {
+                    $stmt = $pdo->prepare("
+                        INSERT INTO utenti (username, password, email, nome, cognome, id_ruolo, attivo)
+                        VALUES (:username, :password, :email, :nome, :cognome, 2, 1)
+                    ");
+                    $stmt->execute([
+                        ':username' => $nuovoUtente['username'],
+                        ':password' => password_hash($nuovoUtente['password'], PASSWORD_DEFAULT),
+                        ':email' => $nuovoUtente['email'],
+                        ':nome' => $nuovoUtente['nome'],
+                        ':cognome' => $nuovoUtente['cognome'],
+                    ]);
+                    $idUtenteGruppo = (int)$pdo->lastInsertId();
+                } else {
+                    $stmtAttivo = $pdo->prepare('SELECT id FROM utenti WHERE id = :id AND attivo = 1');
+                    $stmtAttivo->execute([':id' => $idUtenteGruppo]);
+                    if (!$stmtAttivo->fetchColumn()) {
+                        erroreGruppi(400, 'L’utente selezionato non esiste o non è attivo');
+                    }
+                }
+
+                $stmt = $pdo->prepare(
+                    'INSERT INTO gruppi_utenti (id_gruppo, id_utente, id_ruolo) VALUES (:gruppo, :utente, :ruolo)'
+                );
+                $stmt->execute([
+                    ':gruppo' => $idGruppo,
+                    ':utente' => $idUtenteGruppo,
+                    ':ruolo' => $idRuoloGruppo,
+                ]);
+                $pdo->commit();
+                http_response_code($nuovoUtente === null ? 200 : 201);
+                echo json_encode(['message' => 'Utente assegnato al gruppo', 'id_utente' => $idUtenteGruppo]);
+            } catch (PDOException $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                if ((string)$error->getCode() === '23000') {
+                    erroreGruppi(409, 'Username o email già esistenti, oppure utente già presente nel gruppo');
+                }
+                throw $error;
+            } catch (Throwable $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $error;
+            }
+            break;
+        }
+
+        if (!$isAdminSistema) {
+            erroreGruppi(403, 'Creare un gruppo è riservato agli amministratori di sistema');
+        }
+        $gruppo = validaDatiGruppo($input);
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO gruppi (titolo, descrizione, icona, link_esterno) VALUES (:titolo, :descrizione, :icona, :link)'
+            );
+            $stmt->execute([
+                ':titolo' => $gruppo['titolo'],
+                ':descrizione' => $gruppo['descrizione'],
+                ':icona' => $gruppo['icona'],
+                ':link' => $gruppo['link_esterno'],
+            ]);
+            $idGruppo = (int)$pdo->lastInsertId();
+            $stmt = $pdo->prepare(
+                'INSERT INTO gruppi_utenti (id_gruppo, id_utente, id_ruolo) VALUES (:gruppo, :utente, 1)'
+            );
+            $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtente]);
+            $pdo->commit();
+            http_response_code(201);
+            echo json_encode(['message' => 'Gruppo creato', 'id' => $idGruppo]);
+        } catch (PDOException $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            if ((string)$error->getCode() === '23000') {
+                erroreGruppi(409, 'Identificativo gruppo già utilizzato');
+            }
+            throw $error;
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+        break;
+
+    case 'PUT':
+        if ($azione === 'membro') {
+            verificaAmministratoreApp($isAdminSistema);
+            $idGruppo = idGruppoValido($input['id_gruppo'] ?? null);
+            verificaAmministratoreGruppo($pdo, $idUtente, $idGruppo, $isAdminSistema);
+            $idUtenteGruppo = filter_var($input['id_utente'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $idRuolo = filter_var($input['id_ruolo'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($idUtenteGruppo === false || $idRuolo === false) {
+                erroreGruppi(400, 'Utente o ruolo non valido');
+            }
+            $ruoloCheck = $pdo->prepare('SELECT id FROM ruoli WHERE id = :id');
+            $ruoloCheck->execute([':id' => $idRuolo]);
+            if (!$ruoloCheck->fetchColumn()) {
+                erroreGruppi(400, 'Seleziona un ruolo disponibile');
+            }
+
+            $pdo->beginTransaction();
+            try {
+                $stmt = $pdo->prepare('SELECT id FROM gruppi WHERE id = :gruppo FOR UPDATE');
+                $stmt->execute([':gruppo' => $idGruppo]);
+                if (!$stmt->fetchColumn()) {
+                    $pdo->rollBack();
+                    erroreGruppi(404, 'Gruppo non trovato');
+                }
+                $stmt = $pdo->prepare('SELECT id_ruolo FROM gruppi_utenti WHERE id_gruppo = :gruppo AND id_utente = :utente FOR UPDATE');
+                $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtenteGruppo]);
+                $ruoloAttuale = $stmt->fetchColumn();
+                if ($ruoloAttuale === false) {
+                    $pdo->rollBack();
+                    erroreGruppi(404, 'Utente non presente nel gruppo');
+                }
+                if ((int)$ruoloAttuale === 1 && (int)$idRuolo !== 1) {
+                    $stmt = $pdo->prepare('SELECT COUNT(*) FROM gruppi_utenti WHERE id_gruppo = :gruppo AND id_ruolo = 1');
+                    $stmt->execute([':gruppo' => $idGruppo]);
+                    if ((int)$stmt->fetchColumn() <= 1) {
+                        $pdo->rollBack();
+                        erroreGruppi(400, 'Il gruppo deve mantenere almeno un amministratore');
+                    }
+                }
+                $stmt = $pdo->prepare('UPDATE gruppi_utenti SET id_ruolo = :ruolo WHERE id_gruppo = :gruppo AND id_utente = :utente');
+                $stmt->execute([':ruolo' => $idRuolo, ':gruppo' => $idGruppo, ':utente' => $idUtenteGruppo]);
+                $pdo->commit();
+                echo json_encode(['message' => 'Ruolo del gruppo aggiornato']);
+            } catch (Throwable $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $error;
+            }
+            break;
+        }
+
+        $idGruppo = idGruppoValido($input['id'] ?? null);
+        verificaAmministratoreGruppo($pdo, $idUtente, $idGruppo, $isAdminSistema);
+        $gruppo = validaDatiGruppo($input);
+        $sqlAggiornamento = 'UPDATE gruppi SET titolo = :titolo, descrizione = :descrizione, link_esterno = :link';
+        $parametriAggiornamento = [
+            ':titolo' => $gruppo['titolo'],
+            ':descrizione' => $gruppo['descrizione'],
+            ':link' => $gruppo['link_esterno'],
+            ':id' => $idGruppo,
+        ];
+        if (array_key_exists('icona', $input)) {
+            $sqlAggiornamento .= ', icona = :icona';
+            $parametriAggiornamento[':icona'] = $gruppo['icona'];
+        }
+        $stmt = $pdo->prepare($sqlAggiornamento . ' WHERE id = :id');
+        $stmt->execute($parametriAggiornamento);
+        echo json_encode(['message' => 'Gruppo aggiornato']);
+        break;
+
+    case 'DELETE':
+        verificaAmministratoreApp($isAdminSistema);
+        $idGruppo = idGruppoValido($_GET['id_gruppo'] ?? $input['id_gruppo'] ?? null);
+        $idUtenteGruppo = filter_var(
+            $_GET['id_utente'] ?? $input['id_utente'] ?? null,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+        if ($idUtenteGruppo === false) {
+            erroreGruppi(400, 'Identificativo utente non valido');
+        }
+        verificaAmministratoreGruppo($pdo, $idUtente, $idGruppo, $isAdminSistema);
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare('SELECT id FROM gruppi WHERE id = :gruppo FOR UPDATE');
+            $stmt->execute([':gruppo' => $idGruppo]);
+            if (!$stmt->fetchColumn()) {
+                $pdo->rollBack();
+                erroreGruppi(404, 'Gruppo non trovato');
+            }
+            $stmt = $pdo->prepare('SELECT id_ruolo FROM gruppi_utenti WHERE id_gruppo = :gruppo AND id_utente = :utente FOR UPDATE');
+            $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtenteGruppo]);
+            $ruoloRimosso = $stmt->fetchColumn();
+            if ($ruoloRimosso === false) {
+                $pdo->rollBack();
+                erroreGruppi(404, 'Utente non presente nel gruppo');
+            }
+            if ((int)$ruoloRimosso === 1) {
+                $stmt = $pdo->prepare('SELECT COUNT(*) FROM gruppi_utenti WHERE id_gruppo = :gruppo AND id_ruolo = 1');
+                $stmt->execute([':gruppo' => $idGruppo]);
+                if ((int)$stmt->fetchColumn() <= 1) {
+                    $pdo->rollBack();
+                    erroreGruppi(400, 'Assegna prima un altro amministratore del gruppo');
+                }
+            }
+            $stmt = $pdo->prepare('DELETE FROM gruppi_utenti WHERE id_gruppo = :gruppo AND id_utente = :utente');
+            $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtenteGruppo]);
+            $pdo->commit();
+            echo json_encode(['message' => 'Utente rimosso dal gruppo']);
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+        break;
+
+    default:
+        header('Allow: GET, POST, PUT, DELETE, OPTIONS');
+        erroreGruppi(405, 'Metodo non consentito');
+}
