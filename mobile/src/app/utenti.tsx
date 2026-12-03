@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, FlatList,
-  StyleSheet, Modal, Switch, ActivityIndicator, Platform, ScrollView
+  StyleSheet, Modal, Switch, ActivityIndicator, Platform, ScrollView,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { API_BASE_URL } from '../config/api';
@@ -141,6 +141,17 @@ export default function GestioneUtentiScreen() {
       setErroreForm(erroreRuoli || 'Seleziona un ruolo disponibile.');
       return;
     }
+    if (!editId) {
+      const utenteEsistente = utenti.find(
+        (utente) => utente.email.trim().toLowerCase() === email.trim().toLowerCase(),
+      );
+      if (utenteEsistente) {
+        setErroreForm(
+          `Esiste già un account con questa e-mail (${utenteEsistente.nome} ${utenteEsistente.cognome}). Chiudi questa finestra e usa “Modifica” per aggiornare l’account esistente.`,
+        );
+        return;
+      }
+    }
     const metodo = editId ? 'PUT' : 'POST';
     const body = { id: editId, username, password, email, nome, cognome, id_ruolo: idRuolo, attivo };
 
@@ -156,7 +167,10 @@ export default function GestioneUtentiScreen() {
       const data = await res.json();
 
       if (!res.ok) {
-        setErroreForm(data.error || 'Errore salvataggio');
+        const utenteEsistente = data.utente_esistente as { nome: string; cognome: string } | undefined;
+        setErroreForm(utenteEsistente
+          ? `Esiste già un account con questa e-mail (${utenteEsistente.nome} ${utenteEsistente.cognome}). Chiudi questa finestra e usa “Modifica” per aggiornare l’account esistente.`
+          : data.error || 'Errore salvataggio');
         return;
       }
 
@@ -281,9 +295,6 @@ export default function GestioneUtentiScreen() {
               keyboardShouldPersistTaps="handled"
               nestedScrollEnabled
             >
-              {erroreForm ? <Text style={styles.errorText}>{erroreForm}</Text> : null}
-              {erroreRuoli ? <Text style={styles.errorText}>{erroreRuoli}</Text> : null}
-
               <TextInput style={styles.input} placeholder="Username *" value={username} onChangeText={setUsername} autoCapitalize="none" />
               <TextInput
                 style={styles.input}
@@ -324,6 +335,8 @@ export default function GestioneUtentiScreen() {
               </View>
             </ScrollView>
 
+            {erroreForm ? <Text style={styles.errorText}>{erroreForm}</Text> : null}
+            {erroreRuoli ? <Text style={styles.errorText}>{erroreRuoli}</Text> : null}
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.cancelBtn} onPress={() => setModalVisible(false)}>
                 <Text style={styles.cancelText}>Annulla</Text>

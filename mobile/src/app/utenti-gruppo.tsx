@@ -1,0 +1,372 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { API_BASE_URL } from '../config/api';
+import { useAuth } from '../context/AuthContext';
+
+interface Gruppo {
+  id: number;
+  titolo: string;
+  id_ruolo: number | null;
+}
+
+interface Membro {
+  id: number;
+  email: string;
+  nome: string;
+  cognome: string;
+}
+
+interface VerificaEmail {
+  trovato: boolean;
+  attivo?: boolean;
+  gia_membro?: boolean;
+  id?: number;
+  nome?: string;
+  cognome?: string;
+}
+
+interface DatiNuovoUtente {
+  nome: string;
+  cognome: string;
+  username: string;
+  email: string;
+  password: string;
+}
+
+const utenteVuoto: DatiNuovoUtente = {
+  nome: '',
+  cognome: '',
+  username: '',
+  email: '',
+  password: '',
+};
+
+export default function UtentiGruppoScreen() {
+  const { token } = useAuth();
+  const router = useRouter();
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
+  const [gruppi, setGruppi] = useState<Gruppo[]>([]);
+  const [gruppoId, setGruppoId] = useState<number | null>(null);
+  const [membri, setMembri] = useState<Membro[]>([]);
+  const [nuovoUtente, setNuovoUtente] = useState(utenteVuoto);
+  const [formVisibile, setFormVisibile] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadingMembri, setLoadingMembri] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [errore, setErrore] = useState('');
+  const [messaggio, setMessaggio] = useState('');
+
+  const mostraErrore = useCallback((testo: string) => {
+    setErrore(testo);
+    requestAnimationFrame(() => {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+    });
+  }, []);
+
+  const richiesta = useCallback(async (url: string, init?: RequestInit) => {
+    const response = await fetch(url, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(init?.headers ?? {}),
+      },
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Operazione non riuscita');
+    return data;
+  }, [token]);
+
+  const caricaMembri = useCallback(async (idGruppo: number) => {
+    setLoadingMembri(true);
+    try {
+      const elenco = await richiesta(
+        `${API_BASE_URL}/api/gruppi.php?azione=membri&id_gruppo=${idGruppo}`,
+      ) as Membro[];
+      setMembri(elenco);
+    } catch (error) {
+      mostraErrore(error instanceof Error ? error.message : 'Impossibile caricare gli utenti del gruppo');
+    } finally {
+      setLoadingMembri(false);
+    }
+  }, [mostraErrore, richiesta]);
+
+  useEffect(() => {
+    let mounted = true;
+    richiesta(`${API_BASE_URL}/api/gruppi.php`)
+      .then((elenco: Gruppo[]) => {
+        if (!mounted) return;
+        const gruppiAmministrati = elenco
+          .filter((gruppo) => Number(gruppo.id_ruolo) === 1)
+          .map((gruppo) => ({ ...gruppo, id: Number(gruppo.id) }));
+        const primoGruppo = gruppiAmministrati[0];
+        setGruppi(gruppiAmministrati);
+        setGruppoId(primoGruppo?.id ?? null);
+        if (primoGruppo) void caricaMembri(primoGruppo.id);
+      })
+      .catch((error: unknown) => {
+        if (mounted) {
+          mostraErrore(error instanceof Error ? error.message : 'Impossibile caricare i gruppi');
+        }
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [caricaMembri, mostraErrore, richiesta]);
+
+  const confermaAccountEsistente = (nome: string, cognome: string) => {
+    const nominativo = `${nome} ${cognome}`.trim();
+    const messaggioConferma = `Nel sistema è già presente l’utente ${nominativo}. Vuoi aggiungere questo account al gruppo?`;
+    if (Platform.OS === 'web') return Promise.resolve(window.confirm(messaggioConferma));
+    return new Promise<boolean>((resolve) => {
+      Alert.alert('Utente già presente', messaggioConferma, [
+        { text: 'Annulla', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Aggiungi', onPress: () => resolve(true) },
+      ], { cancelable: true, onDismiss: () => resolve(false) });
+    });
+  };
+
+  const aggiungiUtente = async () => {
+    if (gruppoId === null) return;
+    setErrore('');
+    setMessaggio('');
+    setSaving(true);
+    try {
+      const email = nuovoUtente.email.trim();
+      const verifica = await richiesta(
+        `${API_BASE_URL}/api/gruppi.php?azione=verifica_email&id_gruppo=${gruppoId}&email=${encodeURIComponent(email)}`,
+      ) as VerificaEmail;
+
+      if (verifica.trovato) {
+        const nominativo = `${verifica.nome ?? ''} ${verifica.cognome ?? ''}`.trim();
+        if (verifica.gia_membro) {
+          mostraErrore(`${nominativo} fa già parte di questo gruppo.`);
+          return;
+        }
+        if (!verifica.attivo) {
+          mostraErrore(
+            `L’account di ${nominativo} è disattivato. Non è stato aggiunto al gruppo; chiedi all’amministratore di sistema di valutarne la riattivazione.`,
+          );
+          return;
+        }
+        if (!verifica.id || !await confermaAccountEsistente(verifica.nome ?? '', verifica.cognome ?? '')) {
+          return;
+        }
+        await richiesta(`${API_BASE_URL}/api/gruppi.php`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            azione: 'membro',
+            id_gruppo: gruppoId,
+            id_utente: verifica.id,
+          }),
+        });
+        setMessaggio(`${nominativo} è stato aggiunto al gruppo.`);
+      } else {
+        await richiesta(`${API_BASE_URL}/api/gruppi.php`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            azione: 'membro',
+            id_gruppo: gruppoId,
+            ...nuovoUtente,
+            email,
+          }),
+        });
+        setMessaggio('Account creato e aggiunto al gruppo.');
+      }
+
+      setNuovoUtente(utenteVuoto);
+      setFormVisibile(false);
+      await caricaMembri(gruppoId);
+    } catch (error) {
+      mostraErrore(error instanceof Error ? error.message : 'Impossibile aggiungere l’utente');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ScrollView
+      ref={scrollViewRef}
+      contentContainerStyle={styles.container}
+      keyboardShouldPersistTaps="handled"
+    >
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.replace('/configurazione')}
+        style={styles.backButton}
+      >
+        <Text style={styles.backText}>‹ Configurazione</Text>
+      </Pressable>
+
+      <View style={styles.card}>
+        <Text style={styles.title}>Utenti dei gruppi</Text>
+        <Text style={styles.description}>
+          Puoi vedere e aggiungere utenti solo nei gruppi di cui sei amministratore.
+        </Text>
+
+        {loading ? <ActivityIndicator size="large" color="#2563eb" /> : null}
+        {!loading && gruppi.length === 0 ? (
+          <Text style={styles.empty}>
+            Non risulti amministratore di alcun gruppo.
+          </Text>
+        ) : null}
+
+        {gruppi.length > 1 && (
+          <View style={styles.groupSelector}>
+            <Text style={styles.label}>Gruppo</Text>
+            <View style={styles.groupOptions}>
+              {gruppi.map((gruppo) => (
+                <Pressable
+                  key={gruppo.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: gruppo.id === gruppoId }}
+                  onPress={() => {
+                    setErrore('');
+                    setMessaggio('');
+                    setGruppoId(gruppo.id);
+                    void caricaMembri(gruppo.id);
+                  }}
+                  style={[styles.groupOption, gruppo.id === gruppoId && styles.groupOptionSelected]}
+                >
+                  <Text style={[styles.groupOptionText, gruppo.id === gruppoId && styles.groupOptionTextSelected]}>
+                    {gruppo.titolo}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {errore ? <Text style={styles.error}>{errore}</Text> : null}
+        {messaggio ? <Text style={styles.success}>{messaggio}</Text> : null}
+
+        {gruppoId !== null && (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              disabled={saving}
+              onPress={() => {
+                setErrore('');
+                setMessaggio('');
+                setFormVisibile(!formVisibile);
+              }}
+              style={styles.primaryButton}
+            >
+              <Text style={styles.primaryButtonText}>
+                {formVisibile ? 'Annulla' : 'Nuovo utente'}
+              </Text>
+            </Pressable>
+
+            {formVisibile && (
+              <View style={styles.form}>
+                <Text style={styles.helper}>
+                  Se l’e-mail appartiene già a un account attivo, potrai chiedere conferma per aggiungerlo.
+                  Gli account disattivati non possono essere aggiunti.
+                </Text>
+                {([
+                  ['nome', 'Nome'],
+                  ['cognome', 'Cognome'],
+                  ['username', 'Username'],
+                  ['email', 'E-mail'],
+                  ['password', 'Password (minimo 8 caratteri)'],
+                ] as const).map(([field, label]) => (
+                  <View key={field}>
+                    <Text style={styles.label}>{label}</Text>
+                    <TextInput
+                      accessibilityLabel={label}
+                      style={styles.input}
+                      value={nuovoUtente[field]}
+                      onChangeText={(value) => setNuovoUtente((corrente) => ({
+                        ...corrente,
+                        [field]: value,
+                      }))}
+                      secureTextEntry={field === 'password'}
+                      keyboardType={field === 'email' ? 'email-address' : 'default'}
+                      autoCapitalize={field === 'email' || field === 'username' ? 'none' : 'words'}
+                    />
+                  </View>
+                ))}
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={saving}
+                  onPress={() => void aggiungiUtente()}
+                  style={[styles.primaryButton, saving && styles.disabledButton]}
+                >
+                  <Text style={styles.primaryButtonText}>
+                    {saving ? 'Verifica…' : 'Verifica e aggiungi'}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+
+            <Text style={styles.sectionTitle}>Elenco utenti</Text>
+            {loadingMembri ? (
+              <ActivityIndicator size="large" color="#2563eb" style={styles.loader} />
+            ) : membri.length > 0 ? (
+              membri.map((membro) => (
+                <View key={membro.id} style={styles.member}>
+                  <Text style={styles.memberName}>{membro.nome} {membro.cognome}</Text>
+                  <Text style={styles.memberEmail}>{membro.email}</Text>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.empty}>Nessun utente presente in questo gruppo.</Text>
+            )}
+          </>
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flexGrow: 1,
+    alignItems: 'center',
+    gap: 16,
+    padding: 16,
+    backgroundColor: '#f1f5f9',
+  },
+  backButton: { width: '100%', maxWidth: 760, minHeight: 40, justifyContent: 'center' },
+  backText: { color: '#2563eb', fontSize: 15, fontWeight: '600' },
+  card: { width: '100%', maxWidth: 760, padding: 20, borderRadius: 12, backgroundColor: '#fff', elevation: 3 },
+  title: { color: '#0f172a', fontSize: 22, fontWeight: '700' },
+  description: { marginTop: 8, marginBottom: 16, color: '#64748b', fontSize: 14, lineHeight: 20 },
+  groupSelector: { marginBottom: 12 },
+  groupOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  groupOption: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: '#f1f5f9' },
+  groupOptionSelected: { backgroundColor: '#dbeafe' },
+  groupOptionText: { color: '#334155', fontSize: 14 },
+  groupOptionTextSelected: { color: '#1d4ed8', fontWeight: '700' },
+  label: { marginBottom: 6, color: '#334155', fontSize: 14, fontWeight: '600' },
+  primaryButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginBottom: 14, paddingHorizontal: 16, borderRadius: 8, backgroundColor: '#2563eb' },
+  primaryButtonText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  disabledButton: { opacity: 0.55 },
+  form: { gap: 8, marginBottom: 20, padding: 14, borderRadius: 8, backgroundColor: '#f8fafc' },
+  helper: { marginBottom: 6, color: '#64748b', fontSize: 13, lineHeight: 19 },
+  input: { minHeight: 44, marginBottom: 4, paddingHorizontal: 12, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, backgroundColor: '#fff', color: '#0f172a', fontSize: 15 },
+  sectionTitle: { marginTop: 6, marginBottom: 10, color: '#0f172a', fontSize: 18, fontWeight: '700' },
+  member: { marginBottom: 8, padding: 14, borderRadius: 8, backgroundColor: '#f8fafc' },
+  memberName: { color: '#0f172a', fontSize: 15, fontWeight: '700' },
+  memberEmail: { marginTop: 4, color: '#64748b', fontSize: 14 },
+  empty: { marginTop: 8, color: '#64748b', fontSize: 14 },
+  error: { marginBottom: 12, padding: 10, borderRadius: 6, backgroundColor: '#fee2e2', color: '#b91c1c' },
+  success: { marginBottom: 12, padding: 10, borderRadius: 6, backgroundColor: '#dcfce7', color: '#166534' },
+  loader: { marginVertical: 16 },
+});

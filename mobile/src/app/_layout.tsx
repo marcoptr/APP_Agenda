@@ -63,10 +63,18 @@ function RootNavigator() {
       router.replace('/login');
     } else if (utente && inLogin) {
       router.replace('/');
+    } else if (
+      utente
+      && segments[0] === 'utenti-gruppo'
+      && verificaGruppi?.token === token
+      && !isAdmin
+      && !isAdminGruppo
+    ) {
+      router.replace('/');
     } else if (utente && sezioneProtetta && !isAdmin) {
       router.replace('/');
     }
-  }, [utente, inLogin, isAdmin, sezioneProtetta, router]);
+  }, [utente, inLogin, isAdmin, isAdminGruppo, sezioneProtetta, segments, token, verificaGruppi?.token, router]);
 
   const apriDashboard = () => {
     setMenuVisibile(false);
@@ -100,6 +108,8 @@ function RootNavigator() {
         ? 'Gruppi'
       : segments[0] === 'utenti'
       ? 'Utenti'
+      : segments[0] === 'utenti-gruppo'
+        ? 'Utenti del gruppo'
       : segments[0] === 'cambia-password'
         ? 'Cambia password'
       : segments[0] === 'configura' || segments[0] === 'configurazione'
@@ -140,6 +150,7 @@ function RootNavigator() {
           <Stack.Screen name="configurazione" />
           <Stack.Screen name="gruppi" />
           <Stack.Screen name="utenti" />
+          <Stack.Screen name="utenti-gruppo" />
           <Stack.Screen name="configura" />
           <Stack.Screen name="cambia-password" />
         </Stack>

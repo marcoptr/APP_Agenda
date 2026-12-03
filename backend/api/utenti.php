@@ -61,8 +61,24 @@ switch ($method) {
             http_response_code(201);
             echo json_encode(['message' => 'Utente creato', 'id' => $pdo->lastInsertId()]);
         } catch (PDOException $e) {
+            if ((string)$e->getCode() !== '23000') {
+                throw $e;
+            }
             http_response_code(409);
-            echo json_encode(['error' => 'Username o Email già esistenti']);
+            $stmtEmail = $pdo->prepare('SELECT nome, cognome FROM utenti WHERE email = :email LIMIT 1');
+            $stmtEmail->execute([':email' => $email]);
+            $utenteEsistente = $stmtEmail->fetch();
+            if ($utenteEsistente) {
+                echo json_encode([
+                    'error' => 'E-mail già presente nel sistema',
+                    'utente_esistente' => [
+                        'nome' => $utenteEsistente['nome'],
+                        'cognome' => $utenteEsistente['cognome'],
+                    ],
+                ]);
+            } else {
+                echo json_encode(['error' => 'Username già esistente']);
+            }
         }
         break;
 

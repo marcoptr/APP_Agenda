@@ -93,6 +93,22 @@ export default function ConfigurazioneScreen() {
           </Pressable>
         )}
 
+        {isAdminGruppo && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/utenti-gruppo')}
+            style={styles.option}
+          >
+            <View style={styles.optionText}>
+              <Text style={styles.optionTitle}>Utenti</Text>
+              <Text style={styles.optionDescription}>
+                Visualizza e aggiungi utenti nei gruppi che amministri.
+              </Text>
+            </View>
+            <Text style={styles.chevron}>›</Text>
+          </Pressable>
+        )}
+
         {isAdminSistema && (
           <Pressable
             accessibilityRole="button"

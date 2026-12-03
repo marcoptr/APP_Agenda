@@ -165,22 +165,71 @@ switch ($method) {
             break;
         }
 
+        if ($azione === 'verifica_email') {
+            $idGruppo = idGruppoValido($_GET['id_gruppo'] ?? null);
+            verificaAmministratoreGruppo($pdo, $idUtente, $idGruppo, $isAdminSistema);
+            $email = trim(is_string($_GET['email'] ?? null) ? $_GET['email'] : '');
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 150) {
+                erroreGruppi(400, 'Indirizzo e-mail non valido');
+            }
+
+            $stmt = $pdo->prepare("
+                SELECT u.id, u.nome, u.cognome, u.attivo,
+                       EXISTS (
+                           SELECT 1 FROM gruppi_utenti gu
+                           WHERE gu.id_gruppo = :gruppo AND gu.id_utente = u.id
+                       ) AS gia_membro
+                FROM utenti u
+                WHERE u.email = :email
+                LIMIT 1
+            ");
+            $stmt->execute([':gruppo' => $idGruppo, ':email' => $email]);
+            $utente = $stmt->fetch();
+            if (!$utente) {
+                echo json_encode(['trovato' => false]);
+                break;
+            }
+
+            $risultato = [
+                'trovato' => true,
+                'attivo' => (bool)$utente['attivo'],
+                'gia_membro' => (bool)$utente['gia_membro'],
+                'nome' => $utente['nome'],
+                'cognome' => $utente['cognome'],
+            ];
+            if ((bool)$utente['attivo'] && !(bool)$utente['gia_membro']) {
+                $risultato['id'] = (int)$utente['id'];
+            }
+            echo json_encode($risultato);
+            break;
+        }
+
         if ($azione === 'membri' || $azione === 'utenti_disponibili') {
-            verificaAmministratoreApp($isAdminSistema);
             $idGruppo = idGruppoValido($_GET['id_gruppo'] ?? null);
             verificaAmministratoreGruppo($pdo, $idUtente, $idGruppo, $isAdminSistema);
 
             if ($azione === 'membri') {
-                $stmt = $pdo->prepare("
-                    SELECT u.id, u.username, u.email, u.nome, u.cognome, gu.id_ruolo,
-                           r.nome AS ruolo_nome, r.descrizione AS ruolo_descrizione
-                    FROM gruppi_utenti gu
-                    JOIN utenti u ON u.id = gu.id_utente
-                    JOIN ruoli r ON r.id = gu.id_ruolo
-                    WHERE gu.id_gruppo = :gruppo
-                    ORDER BY gu.id_ruolo ASC, u.nome, u.cognome
-                ");
+                if ($isAdminSistema) {
+                    $stmt = $pdo->prepare("
+                        SELECT u.id, u.username, u.email, u.nome, u.cognome, gu.id_ruolo,
+                               r.nome AS ruolo_nome, r.descrizione AS ruolo_descrizione
+                        FROM gruppi_utenti gu
+                        JOIN utenti u ON u.id = gu.id_utente
+                        JOIN ruoli r ON r.id = gu.id_ruolo
+                        WHERE gu.id_gruppo = :gruppo
+                        ORDER BY gu.id_ruolo ASC, u.nome, u.cognome
+                    ");
+                } else {
+                    $stmt = $pdo->prepare("
+                        SELECT u.id, u.email, u.nome, u.cognome
+                        FROM gruppi_utenti gu
+                        JOIN utenti u ON u.id = gu.id_utente
+                        WHERE gu.id_gruppo = :gruppo
+                        ORDER BY u.nome, u.cognome
+                    ");
+                }
             } else {
+                verificaAmministratoreApp($isAdminSistema);
                 $stmt = $pdo->prepare("
                     SELECT u.id, u.username, u.nome, u.cognome
                     FROM utenti u
@@ -307,14 +356,11 @@ switch ($method) {
         }
 
         if ($azione === 'membro') {
-            verificaAmministratoreApp($isAdminSistema);
             $idGruppo = idGruppoValido($input['id_gruppo'] ?? null);
             verificaAmministratoreGruppo($pdo, $idUtente, $idGruppo, $isAdminSistema);
-            $idRuoloGruppo = filter_var(
-                $input['id_ruolo'] ?? 2,
-                FILTER_VALIDATE_INT,
-                ['options' => ['min_range' => 1]]
-            );
+            $idRuoloGruppo = $isAdminSistema
+                ? filter_var($input['id_ruolo'] ?? 2, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+                : 2;
             $ruoloCheck = $pdo->prepare('SELECT id FROM ruoli WHERE id = :id');
             $ruoloCheck->execute([':id' => $idRuoloGruppo]);
             if (!$idRuoloGruppo || !$ruoloCheck->fetchColumn()) {

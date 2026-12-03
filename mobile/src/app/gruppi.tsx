@@ -11,6 +11,7 @@ import {
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
@@ -105,6 +106,7 @@ const utenteVuoto: DatiNuovoUtente = {
 export default function GruppiScreen() {
   const { token, utente, gruppoAttivoId, impostaGruppoAttivo } = useAuth();
   const router = useRouter();
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
   const isAdminSistema = utente?.id_ruolo === 1;
   const [gruppi, setGruppi] = useState<Gruppo[]>([]);
   const [ruoli, setRuoli] = useState<Ruolo[]>([]);
@@ -120,11 +122,34 @@ export default function GruppiScreen() {
   const [gruppoSelezionatoId, setGruppoSelezionatoId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [errore, setErrore] = useState('');
-  const [messaggio, setMessaggio] = useState('');
+  const [erroreGruppo, setErroreGruppo] = useState('');
+  const [messaggioGruppo, setMessaggioGruppo] = useState('');
+  const [erroreUtenti, setErroreUtenti] = useState('');
+  const [messaggioUtenti, setMessaggioUtenti] = useState('');
   const [creazioneVisibile, setCreazioneVisibile] = useState(false);
   const offsetRitaglioRef = useRef<CropOffset>({ x: 0, y: 0 });
   const pointerStartRef = useRef<PointerStart | null>(null);
+
+  const mostraErroreGruppo = (testo: string) => {
+    setErroreGruppo(testo);
+    setMessaggioGruppo('');
+    requestAnimationFrame(() => scrollViewRef.current?.scrollTo({ y: 0, animated: true }));
+  };
+  const mostraErroreUtenti = (testo: string) => {
+    setErroreUtenti(testo);
+    setMessaggioUtenti('');
+    requestAnimationFrame(() => scrollViewRef.current?.scrollToEnd({ animated: true }));
+  };
+  const mostraMessaggioGruppo = (testo: string) => {
+    setErroreGruppo('');
+    setMessaggioGruppo(testo);
+    requestAnimationFrame(() => scrollViewRef.current?.scrollTo({ y: 0, animated: true }));
+  };
+  const mostraMessaggioUtenti = (testo: string) => {
+    setErroreUtenti('');
+    setMessaggioUtenti(testo);
+    requestAnimationFrame(() => scrollViewRef.current?.scrollToEnd({ animated: true }));
+  };
 
   const aggiornaRitaglio = (offset: CropOffset) => {
     offsetRitaglioRef.current = offset;
@@ -215,7 +240,7 @@ export default function GruppiScreen() {
           if (selezionato.id_ruolo !== null) impostaGruppoAttivo(selezionato.id);
           if (isAdminSistema) {
             caricaMembri(selezionato.id).catch((error: unknown) => {
-              if (attivo) setErrore(error instanceof Error ? error.message : 'Impossibile caricare gli utenti del gruppo');
+              if (attivo) mostraErroreUtenti(error instanceof Error ? error.message : 'Impossibile caricare gli utenti del gruppo');
             });
           }
         }
@@ -223,7 +248,7 @@ export default function GruppiScreen() {
       })
       .catch((error: unknown) => {
         if (attivo) {
-          setErrore(error instanceof Error ? error.message : 'Impossibile caricare i gruppi');
+          mostraErroreGruppo(error instanceof Error ? error.message : 'Impossibile caricare i gruppi');
           setLoading(false);
         }
       });
@@ -237,8 +262,8 @@ export default function GruppiScreen() {
   };
 
   const scegliIcona = async () => {
-    setErrore('');
-    setMessaggio('');
+    setErroreGruppo('');
+    setMessaggioGruppo('');
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -250,18 +275,18 @@ export default function GruppiScreen() {
 
       const image = result.assets[0];
       if (image.mimeType && !['image/jpeg', 'image/png'].includes(image.mimeType)) {
-        setErrore('Seleziona un’immagine PNG o JPG.');
+        mostraErroreGruppo('Seleziona un’immagine PNG o JPG.');
         return;
       }
       if (image.fileSize && image.fileSize > MAX_ICON_SIZE) {
-        setErrore('L’icona non deve superare 2 MB.');
+        mostraErroreGruppo('L’icona non deve superare 2 MB.');
         return;
       }
 
       if (Platform.OS === 'web') {
         const dimensions = await readImageDimensions(image.uri);
         if (dimensions.width < 1 || dimensions.height < 1) {
-          setErrore('L’immagine selezionata non ha dimensioni valide.');
+          mostraErroreGruppo('L’immagine selezionata non ha dimensioni valide.');
           return;
         }
         setDimensioniIconaWeb(dimensions);
@@ -273,14 +298,15 @@ export default function GruppiScreen() {
       aggiornaRitaglio({ x: 0, y: 0 });
       setRimuoviIcona(false);
     } catch (error) {
-      setErrore(error instanceof Error ? error.message : 'Impossibile selezionare l’icona');
+      mostraErroreGruppo(error instanceof Error ? error.message : 'Impossibile selezionare l’icona');
     }
   };
 
   const salvaDatiGruppo = async (idGruppo?: number) => {
     if (!token || (idGruppo && !gruppoSelezionato)) return;
     setSaving(true);
-    setErrore('');
+    setErroreGruppo('');
+    setMessaggioGruppo('');
     try {
       const formData = new FormData();
       formData.append('azione', 'salva_gruppo');
@@ -331,13 +357,13 @@ export default function GruppiScreen() {
         setCreazioneVisibile(false);
         setGruppoSelezionatoId(idSalvato);
         impostaGruppoAttivo(idSalvato);
-        setMessaggio('Gruppo creato. Sei stato aggiunto come amministratore.');
+        mostraMessaggioGruppo('Gruppo creato. Sei stato aggiunto come amministratore.');
       } else {
-        setMessaggio('Gruppo aggiornato.');
+        mostraMessaggioGruppo('Gruppo aggiornato.');
       }
       await caricaGruppi();
     } catch (error) {
-      setErrore(error instanceof Error ? error.message : 'Impossibile salvare il gruppo');
+      mostraErroreGruppo(error instanceof Error ? error.message : 'Impossibile salvare il gruppo');
     } finally {
       setSaving(false);
     }
@@ -348,7 +374,8 @@ export default function GruppiScreen() {
 
   const aggiornaMembro = async (idUtente: number, idRuolo: number) => {
     if (!isAdminSistema || !gruppoSelezionato) return;
-    setErrore('');
+    setErroreUtenti('');
+    setMessaggioUtenti('');
     try {
       await richiesta(`${API_BASE_URL}/api/gruppi.php`, {
         method: 'PUT',
@@ -362,14 +389,15 @@ export default function GruppiScreen() {
       });
       await caricaMembri(gruppoSelezionato.id);
     } catch (error) {
-      setErrore(error instanceof Error ? error.message : 'Impossibile aggiornare il ruolo');
+      mostraErroreUtenti(error instanceof Error ? error.message : 'Impossibile aggiornare il ruolo');
     }
   };
 
   const aggiungiUtente = async (idUtente?: number) => {
     if (!isAdminSistema || !gruppoSelezionato) return;
     setSaving(true);
-    setErrore('');
+    setErroreUtenti('');
+    setMessaggioUtenti('');
     try {
       await richiesta(`${API_BASE_URL}/api/gruppi.php`, {
         method: 'POST',
@@ -379,10 +407,10 @@ export default function GruppiScreen() {
           : { azione: 'membro', id_gruppo: gruppoSelezionato.id, id_ruolo: 2, ...nuovoUtente }),
       });
       setNuovoUtente(utenteVuoto);
-      setMessaggio(idUtente ? 'Utente aggiunto al gruppo.' : 'Account creato e aggiunto al gruppo.');
+      mostraMessaggioUtenti(idUtente ? 'Utente aggiunto al gruppo.' : 'Account creato e aggiunto al gruppo.');
       await Promise.all([caricaMembri(gruppoSelezionato.id), caricaGruppi()]);
     } catch (error) {
-      setErrore(error instanceof Error ? error.message : 'Impossibile aggiungere l’utente');
+      mostraErroreUtenti(error instanceof Error ? error.message : 'Impossibile aggiungere l’utente');
     } finally {
       setSaving(false);
     }
@@ -402,15 +430,17 @@ export default function GruppiScreen() {
       await Promise.all([caricaMembri(gruppoSelezionato.id), caricaGruppi()]);
     } catch (error) {
       const messaggioErrore = error instanceof Error ? error.message : 'Impossibile rimuovere l’utente';
-      if (Platform.OS === 'web') setErrore(messaggioErrore);
+      if (Platform.OS === 'web') mostraErroreUtenti(messaggioErrore);
       else Alert.alert('Impossibile rimuovere l’utente', messaggioErrore);
     }
   };
 
   const selezionaGruppo = (item: Gruppo) => {
     setGruppoSelezionatoId(item.id);
-    setMessaggio('');
-    setErrore('');
+    setMessaggioGruppo('');
+    setErroreGruppo('');
+    setMessaggioUtenti('');
+    setErroreUtenti('');
     setMembri([]);
     setUtentiDisponibili([]);
     setGruppo({
@@ -426,7 +456,7 @@ export default function GruppiScreen() {
     if (item.id_ruolo !== null) impostaGruppoAttivo(item.id);
     if (isAdminSistema) {
       caricaMembri(item.id).catch((error: unknown) => {
-        setErrore(error instanceof Error ? error.message : 'Impossibile caricare gli utenti del gruppo');
+        mostraErroreUtenti(error instanceof Error ? error.message : 'Impossibile caricare gli utenti del gruppo');
       });
     }
   };
@@ -534,8 +564,8 @@ export default function GruppiScreen() {
               setDimensioniIconaWeb(null);
               aggiornaRitaglio({ x: 0, y: 0 });
               setRimuoviIcona(true);
-              setErrore('');
-              setMessaggio('');
+              setErroreGruppo('');
+              setMessaggioGruppo('');
             }}
             style={styles.removeIconButton}
           >
@@ -551,7 +581,11 @@ export default function GruppiScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      ref={scrollViewRef}
+      contentContainerStyle={styles.container}
+      keyboardShouldPersistTaps="handled"
+    >
       <Pressable accessibilityRole="button" onPress={() => router.replace('/configurazione')} style={styles.backButton}>
         <Text style={styles.backText}>‹ Configurazione</Text>
       </Pressable>
@@ -578,6 +612,8 @@ export default function GruppiScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => {
+              setErroreGruppo('');
+              setMessaggioGruppo('');
               setGruppo(gruppoVuoto);
               setIconaAttuale(null);
               setIconaSelezionata(null);
@@ -591,8 +627,8 @@ export default function GruppiScreen() {
             <Text style={styles.primaryButtonText}>{creazioneVisibile ? 'Annulla' : 'Nuovo gruppo'}</Text>
           </Pressable>
         )}
-        {errore ? <Text style={styles.error}>{errore}</Text> : null}
-        {messaggio ? <Text style={styles.success}>{messaggio}</Text> : null}
+        {erroreGruppo ? <Text style={styles.error}>{erroreGruppo}</Text> : null}
+        {messaggioGruppo ? <Text style={styles.success}>{messaggioGruppo}</Text> : null}
 
         {creazioneVisibile && isAdminSistema && (
           <View style={styles.form}>
@@ -666,93 +702,102 @@ export default function GruppiScreen() {
           )}
 
           {puoGestireUtenti ? (
-            <View style={styles.memberSection}>
-              <Text style={styles.sectionTitle}>Utenti del gruppo</Text>
-              {membri.map((membro) => (
-                <View key={membro.id} style={styles.memberCard}>
-                  <View style={styles.memberHeader}>
-                    <View style={styles.memberInfo}>
-                      <Text style={styles.memberName}>{membro.nome} {membro.cognome}</Text>
-                      <Text style={styles.memberMeta}>{membro.username} · {membro.email}</Text>
-                    </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => void rimuoviUtente(membro.id, `${membro.nome} ${membro.cognome}`)}
-                      style={styles.removeButton}
-                    >
-                      <Text style={styles.removeText}>Rimuovi</Text>
-                    </Pressable>
-                  </View>
-                  <View style={styles.roleRow}>
-                    {ruoli.map((ruolo) => (
+            <>
+              <View style={styles.sectionDivider} />
+              <View style={styles.memberSection}>
+                <Text style={styles.sectionTitle}>Utenti del gruppo</Text>
+                {membri.map((membro) => (
+                  <View key={membro.id} style={styles.memberCard}>
+                    <View style={styles.memberHeader}>
+                      <View style={styles.memberInfo}>
+                        <Text style={styles.memberName}>{membro.nome} {membro.cognome}</Text>
+                        <Text style={styles.memberMeta}>{membro.username} · {membro.email}</Text>
+                      </View>
                       <Pressable
-                        key={ruolo.id}
                         accessibilityRole="button"
-                        accessibilityState={{ selected: membro.id_ruolo === ruolo.id }}
-                        onPress={() => void aggiornaMembro(membro.id, ruolo.id)}
-                        style={[styles.roleButton, membro.id_ruolo === ruolo.id && styles.roleButtonSelected]}
+                        onPress={() => void rimuoviUtente(membro.id, `${membro.nome} ${membro.cognome}`)}
+                        style={styles.removeButton}
                       >
-                        <Text style={[styles.roleText, membro.id_ruolo === ruolo.id && styles.roleTextSelected]}>
-                          {ruolo.descrizione}
+                        <Text style={styles.removeText}>Rimuovi</Text>
+                      </Pressable>
+                    </View>
+                    <View style={styles.roleRow}>
+                      {ruoli.map((ruolo) => (
+                        <Pressable
+                          key={ruolo.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: membro.id_ruolo === ruolo.id }}
+                          onPress={() => void aggiornaMembro(membro.id, ruolo.id)}
+                          style={[styles.roleButton, membro.id_ruolo === ruolo.id && styles.roleButtonSelected]}
+                        >
+                          <Text style={[styles.roleText, membro.id_ruolo === ruolo.id && styles.roleTextSelected]}>
+                            {ruolo.descrizione}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                ))}
+
+                {utentiDisponibili.length > 0 && (
+                  <View style={styles.addUsers}>
+                    <Text style={styles.label}>Aggiungi un account esistente</Text>
+                    {utentiDisponibili.map((persona) => (
+                      <Pressable
+                        key={persona.id}
+                        accessibilityRole="button"
+                        disabled={saving}
+                        onPress={() => void aggiungiUtente(persona.id)}
+                        style={styles.availableUser}
+                      >
+                        <Text style={styles.availableUserText}>
+                          {persona.nome} {persona.cognome} ({persona.username})
                         </Text>
+                        <Text style={styles.addMark}>+</Text>
                       </Pressable>
                     ))}
                   </View>
-                </View>
-              ))}
+                )}
 
-              {utentiDisponibili.length > 0 && (
                 <View style={styles.addUsers}>
-                  <Text style={styles.label}>Aggiungi un account esistente</Text>
-                  {utentiDisponibili.map((persona) => (
-                    <Pressable
-                      key={persona.id}
-                      accessibilityRole="button"
-                      disabled={saving}
-                      onPress={() => void aggiungiUtente(persona.id)}
-                      style={styles.availableUser}
-                    >
-                      <Text style={styles.availableUserText}>
-                        {persona.nome} {persona.cognome} ({persona.username})
-                      </Text>
-                      <Text style={styles.addMark}>+</Text>
-                    </Pressable>
+                  <Text style={styles.sectionTitle}>Crea account e aggiungilo</Text>
+                  <Text style={styles.helper}>Il nuovo account avrà il ruolo globale «Utente» e il ruolo «Utente» nel gruppo.</Text>
+                  {([
+                    ['nome', 'Nome'],
+                    ['cognome', 'Cognome'],
+                    ['username', 'Username'],
+                    ['email', 'Email'],
+                    ['password', 'Password (minimo 8 caratteri)'],
+                  ] as const).map(([field, label]) => (
+                    <View key={field}>
+                      <Text style={styles.label}>{label}</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={nuovoUtente[field]}
+                        onChangeText={(value) => setNuovoUtente((corrente) => ({ ...corrente, [field]: value }))}
+                        secureTextEntry={field === 'password'}
+                        keyboardType={field === 'email' ? 'email-address' : 'default'}
+                        autoCapitalize={field === 'email' || field === 'username' ? 'none' : 'words'}
+                      />
+                    </View>
                   ))}
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={saving}
+                    onPress={() => void aggiungiUtente()}
+                    style={styles.secondaryButton}
+                  >
+                    <Text style={styles.secondaryButtonText}>{saving ? 'Aggiunta…' : 'Crea e assegna al gruppo'}</Text>
+                  </Pressable>
+                </View>
+              </View>
+              {(erroreUtenti || messaggioUtenti) && (
+                <View style={styles.userFeedback}>
+                  {erroreUtenti ? <Text style={styles.error}>{erroreUtenti}</Text> : null}
+                  {messaggioUtenti ? <Text style={styles.success}>{messaggioUtenti}</Text> : null}
                 </View>
               )}
-
-              <View style={styles.addUsers}>
-                <Text style={styles.sectionTitle}>Crea account e aggiungilo</Text>
-                <Text style={styles.helper}>Il nuovo account avrà il ruolo globale «Utente» e il ruolo «Utente» nel gruppo.</Text>
-                {([
-                  ['nome', 'Nome'],
-                  ['cognome', 'Cognome'],
-                  ['username', 'Username'],
-                  ['email', 'Email'],
-                  ['password', 'Password (minimo 8 caratteri)'],
-                ] as const).map(([field, label]) => (
-                  <View key={field}>
-                    <Text style={styles.label}>{label}</Text>
-                    <TextInput
-                      style={styles.input}
-                      value={nuovoUtente[field]}
-                      onChangeText={(value) => setNuovoUtente((corrente) => ({ ...corrente, [field]: value }))}
-                      secureTextEntry={field === 'password'}
-                      keyboardType={field === 'email' ? 'email-address' : 'default'}
-                      autoCapitalize={field === 'email' || field === 'username' ? 'none' : 'words'}
-                    />
-                  </View>
-                ))}
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={saving}
-                  onPress={() => void aggiungiUtente()}
-                  style={styles.secondaryButton}
-                >
-                  <Text style={styles.secondaryButtonText}>{saving ? 'Aggiunta…' : 'Crea e assegna al gruppo'}</Text>
-                </Pressable>
-              </View>
-            </View>
+            </>
           ) : gruppoSelezionato.id_ruolo === 1 ? (
             <Text style={styles.helper}>
               La gestione degli utenti e dei ruoli del gruppo è riservata agli amministratori dell’APP.
@@ -809,6 +854,7 @@ const styles = StyleSheet.create({
   groupMeta: { marginTop: 2, color: '#64748b', fontSize: 12 },
   empty: { marginTop: 16, color: '#64748b', fontSize: 14 },
   sectionTitle: { marginTop: 12, marginBottom: 8, color: '#0f172a', fontSize: 18, fontWeight: '700' },
+  sectionDivider: { height: 1, marginTop: 18, backgroundColor: '#cbd5e1' },
   description: { marginTop: 8, color: '#475569', fontSize: 14, lineHeight: 20 },
   linkText: { marginTop: 12, color: '#2563eb', fontSize: 14, fontWeight: '700' },
   form: { gap: 4, marginTop: 12 },
@@ -825,6 +871,7 @@ const styles = StyleSheet.create({
   removeIconButton: { minHeight: 42, justifyContent: 'center', alignItems: 'center' },
   removeIconText: { color: '#b91c1c', fontSize: 14, fontWeight: '600' },
   memberSection: { marginTop: 8 },
+  userFeedback: { marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#e2e8f0' },
   memberCard: { marginTop: 8, padding: 12, borderRadius: 8, backgroundColor: '#f8fafc' },
   memberHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
   memberInfo: { flex: 1, minWidth: 0 },
