@@ -27,7 +27,8 @@ la password attuale e una nuova password di almeno 8 caratteri.
 
 Gli amministratori possono aprire **Configura → Database** per impostare host, porta,
 username, password, schema e uso di TLS. La prova di connessione verifica anche che
-siano presenti le tabelle `ruoli` e `utenti`; per inizializzarle usare `../docs/scripts.sql`.
+siano presenti le tabelle `ruoli`, `utenti` e `email_outbox`; per inizializzarle usare
+`../docs/scripts.sql`.
 La tabella `ruoli` contiene anche `descrizione`, mostrata nella barra superiore dopo il login.
 Per un database esistente, applicare una volta `../docs/migrations/001_add_role_description.sql`
 sullo schema configurato.
@@ -43,8 +44,10 @@ Gli amministratori di sistema creano i gruppi; l'identificativo numerico univoco
 automaticamente dal database.
 Il creatore diventa il primo amministratore del gruppo. Gli amministratori di gruppo possono
 modificare i dati del gruppo e creare, modificare ed eliminare gli impegni. Solo gli amministratori
-dell'APP possono associare utenti ai gruppi, gestirne i ruoli e creare, modificare o eliminare
-account. I ruoli del gruppo sono separati dai ruoli globali dell'account: un utente con ruolo
+del gruppo possono aggiungere un nuovo account al proprio gruppo dopo aver verificato l'e-mail;
+il nuovo utente deve confermare l'invito. Gli account esistenti non attivi devono essere gestiti
+da un amministratore dell'APP, che può associare utenti ai gruppi, gestirne i ruoli e modificare
+o eliminare account. I ruoli del gruppo sono separati dai ruoli globali dell'account: un utente con ruolo
 globale **Utente** può quindi essere amministratore di un gruppo, senza ottenere privilegi di
 amministrazione dell'APP.
 
@@ -64,6 +67,14 @@ e assegnare gli utenti.
 Per un database che ha già applicato la migrazione 003, applicare anche una volta
 `../docs/migrations/004_group_icons_and_generated_ids.sql`. La migrazione abilita gli identificativi
 automatici dei gruppi e allarga il campo per salvare il nome dell'immagine dell'icona.
+
+Applicare una volta `../docs/migrations/005_email_account_confirmation.sql` ai database esistenti.
+I nuovi account restano in attesa di conferma; il link ricevuto via e-mail scade dopo 60 minuti,
+dopodiché l'account risulta rifiutato. Gli amministratori possono reinviare l'invito senza limiti.
+Copiare `.env.example` in `.env`, configurare SMTP e `APP_PUBLIC_URL` (senza aggiungere le credenziali
+al repository) e avviare
+anche il servizio `email-worker` di Docker Compose per spedire le e-mail e aggiornare gli inviti
+scaduti. L'URL API del client web può essere configurato con `EXPO_PUBLIC_API_URL`.
 
 Le icone dei gruppi si scelgono dalla postazione in uso, si ritagliano in formato quadrato e
 vengono salvate nel volume condiviso `app_media`; sono quindi disponibili a tutti i dispositivi.

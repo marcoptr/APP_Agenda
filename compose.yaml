@@ -17,7 +17,7 @@ services:
     image: php:8.4-fpm-alpine
     container_name: app_php
     working_dir: /var/www/html
-    command: sh -c "apk add --no-cache ca-certificates && update-ca-certificates && echo 'upload_max_filesize=6M' > /usr/local/etc/php/conf.d/uploads.ini && echo 'post_max_size=7M' >> /usr/local/etc/php/conf.d/uploads.ini && mkdir -p /var/lib/app-config /var/lib/app-media && chown -R www-data:www-data /var/lib/app-config /var/lib/app-media && chmod 700 /var/lib/app-config && chmod 755 /var/lib/app-media && docker-php-ext-install pdo pdo_mysql && php-fpm"
+    command: sh -c "apk add --no-cache ca-certificates composer && update-ca-certificates && echo 'upload_max_filesize=6M' > /usr/local/etc/php/conf.d/uploads.ini && echo 'post_max_size=7M' >> /usr/local/etc/php/conf.d/uploads.ini && mkdir -p /var/lib/app-config /var/lib/app-media && chown -R www-data:www-data /var/lib/app-config /var/lib/app-media && chmod 700 /var/lib/app-config && chmod 755 /var/lib/app-media && docker-php-ext-install pdo pdo_mysql && composer install --no-dev --no-interaction && php-fpm"
     volumes:
       - ./backend:/var/www/html
       - app_config:/var/lib/app-config
@@ -31,8 +31,46 @@ services:
       DB_TLS: "false"
       APP_DB_CONFIG_PATH: /var/lib/app-config/database.json
       APP_MEDIA_PATH: /var/lib/app-media
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://www.miagenda.it}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_ENCRYPTION: ${SMTP_ENCRYPTION:-tls}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Agenda}
     depends_on:
       - db
+    networks:
+      - app_network
+
+  email-worker:
+    image: php:8.4-cli-alpine
+    container_name: app_email_worker
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: sh -c "apk add --no-cache ca-certificates && update-ca-certificates && docker-php-ext-install pdo pdo_mysql && while [ ! -f vendor/autoload.php ]; do sleep 2; done && while true; do php scripts/process-email-queue.php; sleep 30; done"
+    volumes:
+      - ./backend:/var/www/html
+      - app_config:/var/lib/app-config
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_USERNAME: app_user
+      DB_PASSWORD: app_password
+      DB_SCHEMA: app_db
+      DB_TLS: "false"
+      APP_DB_CONFIG_PATH: /var/lib/app-config/database.json
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://www.miagenda.it}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_ENCRYPTION: ${SMTP_ENCRYPTION:-tls}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Agenda}
+    depends_on:
+      - php
     networks:
       - app_network
 
@@ -74,6 +112,8 @@ services:
       - ./mobile:/app
     ports:
       - "8081:8081"
+    environment:
+      EXPO_PUBLIC_API_URL: ${EXPO_PUBLIC_API_URL:-http://localhost:8088}
     stdin_open: true
     tty: true
     command: sh -c "npx expo start --web"

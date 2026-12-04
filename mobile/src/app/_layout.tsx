@@ -16,7 +16,8 @@ function RootNavigator() {
     errore?: string;
   } | null>(null);
   const inLogin = segments[0] === 'login';
-  const mostraShell = Boolean(utente) && !inLogin;
+  const inConfermaAccount = segments[0] === 'conferma-account';
+  const mostraShell = Boolean(utente) && !inLogin && !inConfermaAccount;
   const isAdmin = utente?.id_ruolo === 1;
   const isAdminGruppo = verificaGruppi?.token === token && verificaGruppi.isAdmin;
   const erroreVerificaGruppi = verificaGruppi?.token === token ? verificaGruppi.errore : null;
@@ -59,7 +60,7 @@ function RootNavigator() {
   }, [isAdmin, token]);
 
   useEffect(() => {
-    if (!utente && !inLogin) {
+    if (!utente && !inLogin && !inConfermaAccount) {
       router.replace('/login');
     } else if (utente && inLogin) {
       router.replace('/');
@@ -74,7 +75,7 @@ function RootNavigator() {
     } else if (utente && sezioneProtetta && !isAdmin) {
       router.replace('/');
     }
-  }, [utente, inLogin, isAdmin, isAdminGruppo, sezioneProtetta, segments, token, verificaGruppi?.token, router]);
+  }, [utente, inLogin, inConfermaAccount, isAdmin, isAdminGruppo, sezioneProtetta, segments, token, verificaGruppi?.token, router]);
 
   const apriDashboard = () => {
     setMenuVisibile(false);
@@ -145,6 +146,7 @@ function RootNavigator() {
       <View style={styles.routes}>
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="login" />
+          <Stack.Screen name="conferma-account" />
           <Stack.Screen name="index" />
           <Stack.Screen name="agenda" />
           <Stack.Screen name="configurazione" />

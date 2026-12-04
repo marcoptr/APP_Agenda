@@ -50,6 +50,7 @@ interface Membro {
   cognome: string;
   id_ruolo: number;
   ruolo_descrizione: string;
+  stato: 'attivo' | 'disattivo' | 'in_attesa' | 'rifiutato';
 }
 
 interface UtenteDisponibile {
@@ -712,6 +713,7 @@ export default function GruppiScreen() {
                       <View style={styles.memberInfo}>
                         <Text style={styles.memberName}>{membro.nome} {membro.cognome}</Text>
                         <Text style={styles.memberMeta}>{membro.username} · {membro.email}</Text>
+                        <Text style={styles.memberStatus}>Stato: {membro.stato.replace('_', ' ')}</Text>
                       </View>
                       <Pressable
                         accessibilityRole="button"
@@ -877,6 +879,7 @@ const styles = StyleSheet.create({
   memberInfo: { flex: 1, minWidth: 0 },
   memberName: { color: '#0f172a', fontSize: 14, fontWeight: '700' },
   memberMeta: { marginTop: 3, color: '#64748b', fontSize: 12 },
+  memberStatus: { marginTop: 4, color: '#475569', fontSize: 12, textTransform: 'capitalize' },
   removeButton: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: '#fee2e2' },
   removeText: { color: '#b91c1c', fontSize: 12, fontWeight: '700' },
   roleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },

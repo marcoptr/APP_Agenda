@@ -26,11 +26,13 @@ interface Membro {
   email: string;
   nome: string;
   cognome: string;
+  stato: 'attivo' | 'disattivo' | 'in_attesa' | 'rifiutato';
 }
 
 interface VerificaEmail {
   trovato: boolean;
   attivo?: boolean;
+  stato?: string;
   gia_membro?: boolean;
   id?: number;
   nome?: string;
@@ -159,7 +161,11 @@ export default function UtentiGruppoScreen() {
         }
         if (!verifica.attivo) {
           mostraErrore(
-            `L’account di ${nominativo} è disattivato. Non è stato aggiunto al gruppo; chiedi all’amministratore di sistema di valutarne la riattivazione.`,
+            verifica.stato === 'rifiutato'
+              ? `L’invito di ${nominativo} è scaduto. Non è stato aggiunto al gruppo; chiedi all’amministratore di sistema di inviare nuovamente l’invito.`
+              : verifica.stato === 'in_attesa'
+                ? `L’account di ${nominativo} è in attesa di conferma. Non è stato aggiunto al gruppo; attendi la conferma o chiedi all’amministratore di sistema.`
+                : `L’account di ${nominativo} è disattivato. Non è stato aggiunto al gruppo; chiedi all’amministratore di sistema di valutarne la riattivazione.`,
           );
           return;
         }
@@ -177,7 +183,7 @@ export default function UtentiGruppoScreen() {
         });
         setMessaggio(`${nominativo} è stato aggiunto al gruppo.`);
       } else {
-        await richiesta(`${API_BASE_URL}/api/gruppi.php`, {
+        const risultato = await richiesta(`${API_BASE_URL}/api/gruppi.php`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -186,8 +192,8 @@ export default function UtentiGruppoScreen() {
             ...nuovoUtente,
             email,
           }),
-        });
-        setMessaggio('Account creato e aggiunto al gruppo.');
+        }) as { message?: string };
+        setMessaggio(risultato.message || 'Account creato e aggiunto al gruppo; invito di conferma accodato.');
       }
 
       setNuovoUtente(utenteVuoto);
@@ -197,6 +203,26 @@ export default function UtentiGruppoScreen() {
       mostraErrore(error instanceof Error ? error.message : 'Impossibile aggiungere l’utente');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const rinviaConferma = async (membro: Membro) => {
+    if (gruppoId === null) return;
+    setErrore('');
+    setMessaggio('');
+    try {
+      const risultato = await richiesta(`${API_BASE_URL}/api/gruppi.php`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          azione: 'rinvia_conferma',
+          id_gruppo: gruppoId,
+          id_utente: membro.id,
+        }),
+      }) as { message?: string };
+      setMessaggio(risultato.message || `Invito reinviato a ${membro.nome} ${membro.cognome}.`);
+    } catch (error) {
+      mostraErrore(error instanceof Error ? error.message : 'Impossibile inviare nuovamente l’invito');
     }
   };
 
@@ -323,6 +349,16 @@ export default function UtentiGruppoScreen() {
                 <View key={membro.id} style={styles.member}>
                   <Text style={styles.memberName}>{membro.nome} {membro.cognome}</Text>
                   <Text style={styles.memberEmail}>{membro.email}</Text>
+                  <Text style={styles.memberStatus}>Stato: {membro.stato.replace('_', ' ')}</Text>
+                  {(membro.stato === 'in_attesa' || membro.stato === 'rifiutato') && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => void rinviaConferma(membro)}
+                      style={styles.resendButton}
+                    >
+                      <Text style={styles.resendButtonText}>Reinvia invito di conferma</Text>
+                    </Pressable>
+                  )}
                 </View>
               ))
             ) : (
@@ -365,6 +401,9 @@ const styles = StyleSheet.create({
   member: { marginBottom: 8, padding: 14, borderRadius: 8, backgroundColor: '#f8fafc' },
   memberName: { color: '#0f172a', fontSize: 15, fontWeight: '700' },
   memberEmail: { marginTop: 4, color: '#64748b', fontSize: 14 },
+  memberStatus: { marginTop: 6, color: '#475569', fontSize: 13, textTransform: 'capitalize' },
+  resendButton: { alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6, backgroundColor: '#7c3aed' },
+  resendButtonText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   empty: { marginTop: 8, color: '#64748b', fontSize: 14 },
   error: { marginBottom: 12, padding: 10, borderRadius: 6, backgroundColor: '#fee2e2', color: '#b91c1c' },
   success: { marginBottom: 12, padding: 10, borderRadius: 6, backgroundColor: '#dcfce7', color: '#166534' },

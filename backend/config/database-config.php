@@ -86,6 +86,8 @@ function verificaSchemaDatabase(PDO $pdo): void
     $pdo->query(
         'SELECT id, username, password, email, nome, cognome, id_ruolo, attivo FROM utenti LIMIT 0'
     );
+    $pdo->query('SELECT stato, invito_token_hash, invito_scade_il FROM utenti LIMIT 0');
+    $pdo->query('SELECT id, destinatario_email, oggetto, corpo FROM email_outbox LIMIT 0');
     $pdo->query(
         'SELECT id, creato_da, titolo, data_inizio, data_fine FROM agenda_impegni LIMIT 0'
     );

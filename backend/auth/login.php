@@ -34,9 +34,28 @@ if (!$utente || !password_verify($password, $utente['password'])) {
     exit;
 }
 
-if (!$utente['attivo']) {
+if (
+    $utente['stato'] === 'in_attesa'
+    && $utente['invito_scade_il'] !== null
+    && strtotime($utente['invito_scade_il'] . ' UTC') <= time()
+) {
+    $stmt = $pdo->prepare(
+        "UPDATE utenti
+         SET stato = 'rifiutato', invito_token_hash = NULL
+         WHERE id = :id"
+    );
+    $stmt->execute([':id' => $utente['id']]);
+    $utente['stato'] = 'rifiutato';
+}
+
+if (!$utente['attivo'] || $utente['stato'] !== 'attivo') {
     http_response_code(403);
-    echo json_encode(['error' => 'Account disattivato. Contatta un amministratore.']);
+    $messaggio = match ($utente['stato']) {
+        'in_attesa' => 'Account in attesa di conferma. Apri il link ricevuto via e-mail.',
+        'rifiutato' => 'Invito scaduto. Contatta un amministratore per ricevere una nuova e-mail.',
+        default => 'Account disattivato. Contatta un amministratore.',
+    };
+    echo json_encode(['error' => $messaggio]);
     exit;
 }
 

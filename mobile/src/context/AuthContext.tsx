@@ -10,6 +10,7 @@ export interface Utente {
   ruolo_nome: string;
   ruolo_descrizione: string;
   attivo: boolean;
+  stato: 'attivo' | 'disattivo' | 'in_attesa' | 'rifiutato';
 }
 
 interface AuthContextType {

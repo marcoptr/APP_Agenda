@@ -24,6 +24,7 @@ export default function GestioneUtentiScreen() {
   const [caricamentoRuoli, setCaricamentoRuoli] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
   const [erroreForm, setErroreForm] = useState('');
+  const [feedback, setFeedback] = useState('');
 
   // Campi Form (Creazione / Modifica)
   const [editId, setEditId] = useState<number | null>(null);
@@ -34,6 +35,7 @@ export default function GestioneUtentiScreen() {
   const [cognome, setCognome] = useState('');
   const [idRuolo, setIdRuolo] = useState<number>(0);
   const [attivo, setAttivo] = useState<boolean>(true);
+  const [statoUtente, setStatoUtente] = useState<Utente['stato']>('in_attesa');
 
   const recuperaUtenti = useCallback(async () => {
     const res = await fetch(`${API_BASE_URL}/api/utenti.php`, {
@@ -118,6 +120,7 @@ export default function GestioneUtentiScreen() {
     setCognome('');
     setIdRuolo(ruoli.find((ruolo) => ruolo.id !== 1)?.id ?? ruoli[0]?.id ?? 0);
     setAttivo(true);
+    setStatoUtente('in_attesa');
     setErroreForm('');
     setModalVisible(true);
   };
@@ -131,6 +134,7 @@ export default function GestioneUtentiScreen() {
     setCognome(u.cognome);
     setIdRuolo(u.id_ruolo);
     setAttivo(u.attivo);
+    setStatoUtente(u.stato);
     setErroreForm('');
     setModalVisible(true);
   };
@@ -153,7 +157,17 @@ export default function GestioneUtentiScreen() {
       }
     }
     const metodo = editId ? 'PUT' : 'POST';
-    const body = { id: editId, username, password, email, nome, cognome, id_ruolo: idRuolo, attivo };
+    const body = {
+      id: editId,
+      username,
+      password,
+      email,
+      nome,
+      cognome,
+      id_ruolo: idRuolo,
+      attivo,
+      stato: editId ? statoUtente : undefined,
+    };
 
     try {
       const res = await fetch(`${API_BASE_URL}/api/utenti.php`, {
@@ -189,6 +203,9 @@ export default function GestioneUtentiScreen() {
       }
 
       setModalVisible(false);
+      setFeedback(!editId
+        ? data.message || 'Utente creato; invito di conferma accodato.'
+        : 'Utente aggiornato.');
       caricaUtenti();
     } catch {
       setErroreForm('Errore di rete');
@@ -210,6 +227,25 @@ export default function GestioneUtentiScreen() {
       if (res.ok) caricaUtenti();
     } catch (e) {
       console.error(e);
+    }
+  };
+
+  const rinviaConferma = async (id: number) => {
+    setFeedback('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/utenti.php?azione=rinvia_conferma`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ id }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Impossibile inviare nuovamente l’invito');
+      setFeedback(data.message || 'Nuovo invito di conferma accodato.');
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Errore durante l’invio');
     }
   };
 
@@ -242,6 +278,7 @@ export default function GestioneUtentiScreen() {
 
       <View style={styles.listCard}>
         <Text style={styles.headerTitle}>Elenco utenti</Text>
+        {feedback ? <Text style={styles.feedback}>{feedback}</Text> : null}
         {loading ? (
           <ActivityIndicator size="large" color="#2563eb" style={{ marginTop: 40 }} />
         ) : (
@@ -266,6 +303,11 @@ export default function GestioneUtentiScreen() {
                         <Text style={styles.actionText}>Elimina</Text>
                       </TouchableOpacity>
                     )}
+                    {(item.stato === 'in_attesa' || item.stato === 'rifiutato') && (
+                      <TouchableOpacity style={styles.resendBtn} onPress={() => void rinviaConferma(item.id)}>
+                        <Text style={styles.actionText}>Reinvia invito</Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                 </View>
 
@@ -274,8 +316,8 @@ export default function GestioneUtentiScreen() {
                   <Text style={[styles.badge, item.id_ruolo === 1 ? styles.badgeAdmin : styles.badgeUser]}>
                     {item.ruolo_descrizione.toUpperCase()}
                   </Text>
-                  <Text style={[styles.badge, item.attivo ? styles.badgeActive : styles.badgeInactive]}>
-                    {item.attivo ? 'ATTIVO' : 'DISATTIVO'}
+                  <Text style={[styles.badge, item.stato === 'attivo' ? styles.badgeActive : styles.badgeInactive]}>
+                    {item.stato.replace('_', ' ').toUpperCase()}
                   </Text>
                 </View>
               </View>
@@ -329,10 +371,22 @@ export default function GestioneUtentiScreen() {
                 </ScrollView>
               )}
 
-              <View style={styles.switchRow}>
-                <Text style={styles.label}>Utente Attivo:</Text>
-                <Switch value={attivo} onValueChange={setAttivo} />
-              </View>
+              {editId ? (
+                <View style={styles.switchRow}>
+                  <Text style={styles.label}>Utente Attivo:</Text>
+                  <Switch
+                    value={attivo}
+                    onValueChange={(value) => {
+                      setAttivo(value);
+                      setStatoUtente(value ? 'attivo' : 'disattivo');
+                    }}
+                  />
+                </View>
+              ) : (
+                <Text style={styles.pendingNote}>
+                  Il nuovo account resterà in attesa finché l’utente non conferma l’invito ricevuto via e-mail.
+                </Text>
+              )}
             </ScrollView>
 
             {erroreForm ? <Text style={styles.errorText}>{erroreForm}</Text> : null}
@@ -379,9 +433,12 @@ const styles = StyleSheet.create({
   badgeUser: { backgroundColor: '#e0e7ff', color: '#4338ca' },
   badgeActive: { backgroundColor: '#dcfce7', color: '#15803d' },
   badgeInactive: { backgroundColor: '#fee2e2', color: '#b91c1c' },
+  feedback: { marginVertical: 8, padding: 10, borderRadius: 6, backgroundColor: '#eff6ff', color: '#1d4ed8' },
+  pendingNote: { marginBottom: 14, color: '#64748b', fontSize: 13, lineHeight: 19 },
   actions: { flexDirection: 'row', alignSelf: 'flex-start', flexShrink: 0, gap: 8, marginLeft: 8 },
   editBtn: { backgroundColor: '#0284c7', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
   delBtn: { backgroundColor: '#dc2626', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
+  resendBtn: { backgroundColor: '#7c3aed', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
   actionText: { color: '#fff', fontSize: 13, fontWeight: '600' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 },
   modalCard: { width: '100%', maxWidth: 420, maxHeight: '90%', backgroundColor: '#fff', borderRadius: 12, padding: 20 },

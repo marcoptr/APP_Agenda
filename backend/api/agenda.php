@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../auth/token.php';
+require_once __DIR__ . '/../lib/email.php';
 
 $utenteCorrente = verificaToken();
 $idUtente = (int)($utenteCorrente['id'] ?? 0);
@@ -40,7 +41,9 @@ function gruppoAgendaValido(mixed $value): int
     return $idGruppo;
 }
 
-$stmtUtente = $pdo->prepare('SELECT id FROM utenti WHERE id = :id AND attivo = 1');
+$stmtUtente = $pdo->prepare(
+    "SELECT id FROM utenti WHERE id = :id AND attivo = 1 AND stato = 'attivo'"
+);
 $stmtUtente->execute([':id' => $idUtente]);
 if (!$stmtUtente->fetchColumn()) {
     http_response_code(403);
@@ -158,9 +161,10 @@ function preparaImpegno(array $input, int $idUtente, int $idGruppo, PDO $pdo): a
             $parametriUtenti[$placeholder] = $id;
         }
         $stmtDestinatari = $pdo->prepare(
-            'SELECT u.id FROM utenti u
+            "SELECT u.id FROM utenti u
              JOIN gruppi_utenti gu ON gu.id_utente = u.id AND gu.id_gruppo = :gruppo
-             WHERE u.attivo = 1 AND u.id IN (' . implode(', ', $placeholderUtenti) . ')'
+             WHERE u.attivo = 1 AND u.stato = 'attivo'
+               AND u.id IN (" . implode(', ', $placeholderUtenti) . ')'
         );
         $stmtDestinatari->execute([':gruppo' => $idGruppo] + $parametriUtenti);
         $idsValidi = array_map('intval', array_column($stmtDestinatari->fetchAll(), 'id'));
@@ -203,6 +207,88 @@ function sostituisciUtentiAutorizzati(PDO $pdo, int $idImpegno, array $impegno):
     }
 }
 
+function destinatariNotificaImpegno(PDO $pdo, int $idGruppo, int $creatoDa, bool $visibileATutti, array $idsUtenti): array
+{
+    if ($visibileATutti) {
+        $stmt = $pdo->prepare(
+            "SELECT u.id, u.email, u.nome, u.cognome
+             FROM utenti u
+             JOIN gruppi_utenti gu ON gu.id_utente = u.id AND gu.id_gruppo = :gruppo
+             WHERE u.attivo = 1 AND u.stato = 'attivo' AND u.id <> :creatore"
+        );
+        $stmt->execute([':gruppo' => $idGruppo, ':creatore' => $creatoDa]);
+    } elseif ($idsUtenti === []) {
+        return [];
+    } else {
+        $placeholders = [];
+        $parametri = [];
+        foreach (array_values(array_unique($idsUtenti)) as $indice => $id) {
+            $placeholder = ':utente_' . $indice;
+            $placeholders[] = $placeholder;
+            $parametri[$placeholder] = $id;
+        }
+        $stmt = $pdo->prepare(
+            'SELECT u.id, u.email, u.nome, u.cognome
+             FROM utenti u
+             JOIN gruppi_utenti gu ON gu.id_utente = u.id AND gu.id_gruppo = :gruppo
+             WHERE u.id IN (' . implode(', ', $placeholders) . ') AND u.id <> :creatore'
+        );
+        $stmt->execute([':gruppo' => $idGruppo, ':creatore' => $creatoDa] + $parametri);
+    }
+
+    $destinatari = [];
+    foreach ($stmt->fetchAll() as $destinatario) {
+        $destinatari[(int)$destinatario['id']] = $destinatario;
+    }
+    return $destinatari;
+}
+
+function dettagliNotificaImpegno(array $impegno): string
+{
+    $data = $impegno['data_inizio'] === $impegno['data_fine']
+        ? 'Data: ' . $impegno['data_inizio']
+        : 'Date: ' . $impegno['data_inizio'] . ' – ' . $impegno['data_fine'];
+    if (!(bool)$impegno['tutto_il_giorno']) {
+        $data .= "\nOrario: " . substr((string)$impegno['ora_inizio'], 0, 5)
+            . '–' . substr((string)$impegno['ora_fine'], 0, 5);
+    } else {
+        $data .= "\nTutto il giorno";
+    }
+    return $data;
+}
+
+function accodaDeltaNotificheImpegno(
+    PDO $pdo,
+    array $precedenti,
+    array $successivi,
+    string $gruppo,
+    string $titolo,
+    string $dettagli
+): void {
+    foreach (array_diff_key($successivi, $precedenti) as $destinatario) {
+        accodaNotificaEvento(
+            $pdo,
+            $destinatario['email'],
+            trim($destinatario['nome'] . ' ' . $destinatario['cognome']),
+            $gruppo,
+            $titolo,
+            $dettagli,
+            false
+        );
+    }
+    foreach (array_diff_key($precedenti, $successivi) as $destinatario) {
+        accodaNotificaEvento(
+            $pdo,
+            $destinatario['email'],
+            trim($destinatario['nome'] . ' ' . $destinatario['cognome']),
+            $gruppo,
+            $titolo,
+            $dettagli,
+            true
+        );
+    }
+}
+
 switch ($method) {
     case 'GET':
         $idGruppo = gruppoAgendaValido($_GET['id_gruppo'] ?? null);
@@ -210,10 +296,10 @@ switch ($method) {
 
         if (($_GET['azione'] ?? '') === 'utenti') {
             $stmt = $pdo->prepare(
-                'SELECT u.id, u.nome, u.cognome, u.username
+                "SELECT u.id, u.nome, u.cognome, u.username
                  FROM utenti u
                  JOIN gruppi_utenti gu ON gu.id_utente = u.id AND gu.id_gruppo = :gruppo
-                 WHERE u.attivo = 1 AND u.id <> :id ORDER BY u.nome, u.cognome'
+                 WHERE u.attivo = 1 AND u.stato = 'attivo' AND u.id <> :id ORDER BY u.nome, u.cognome"
             );
             $stmt->execute([':id' => $idUtente, ':gruppo' => $idGruppo]);
             echo json_encode($stmt->fetchAll());
@@ -289,10 +375,10 @@ switch ($method) {
                 $parametriImpegni[$placeholder] = $impegno['id'];
             }
             $stmtInvitati = $pdo->prepare(
-                'SELECT e.id AS id_impegno, u.id, u.nome, u.cognome
+                "SELECT e.id AS id_impegno, u.id, u.nome, u.cognome
                  FROM agenda_impegni e
                  JOIN utenti u ON (
-                     (e.visibile_a_tutti = 1 AND u.attivo = 1 AND EXISTS (
+                     (e.visibile_a_tutti = 1 AND u.attivo = 1 AND u.stato = 'attivo' AND EXISTS (
                          SELECT 1 FROM gruppi_utenti gu
                          WHERE gu.id_gruppo = e.id_gruppo AND gu.id_utente = u.id
                      ))
@@ -301,8 +387,8 @@ switch ($method) {
                          WHERE au.id_impegno = e.id AND au.id_utente = u.id
                      ))
                  )
-                 WHERE e.id IN (' . implode(', ', $placeholderImpegni) . ')
-                 ORDER BY u.nome, u.cognome'
+                 WHERE e.id IN (" . implode(', ', $placeholderImpegni) . ")
+                 ORDER BY u.nome, u.cognome"
             );
             $stmtInvitati->execute($parametriImpegni);
             $invitatiPerImpegno = [];
@@ -357,6 +443,24 @@ switch ($method) {
             ]);
             $idImpegno = (int)$pdo->lastInsertId();
             sostituisciUtentiAutorizzati($pdo, $idImpegno, $impegno);
+            $stmtGruppo = $pdo->prepare('SELECT titolo FROM gruppi WHERE id = :id');
+            $stmtGruppo->execute([':id' => $idGruppo]);
+            $titoloGruppo = (string)$stmtGruppo->fetchColumn();
+            $nuoviDestinatari = destinatariNotificaImpegno(
+                $pdo,
+                $idGruppo,
+                $idUtente,
+                $impegno['visibile_a_tutti'],
+                $impegno['utenti_autorizzati']
+            );
+            accodaDeltaNotificheImpegno(
+                $pdo,
+                [],
+                $nuoviDestinatari,
+                $titoloGruppo,
+                $impegno['titolo'],
+                dettagliNotificaImpegno($impegno)
+            );
             $pdo->commit();
             http_response_code(201);
             echo json_encode(['message' => 'Impegno creato', 'id' => $idImpegno]);
@@ -377,10 +481,10 @@ switch ($method) {
             echo json_encode(['error' => 'ID impegno non valido']);
             exit;
         }
-        $check = $pdo->prepare('SELECT id_gruppo FROM agenda_impegni WHERE id = :id');
+        $check = $pdo->prepare('SELECT id_gruppo, creato_da FROM agenda_impegni WHERE id = :id');
         $check->execute([':id' => $idImpegno]);
-        $gruppoImpegno = $check->fetchColumn();
-        if ($gruppoImpegno === false || (int)$gruppoImpegno !== $idGruppo) {
+        $recordCheck = $check->fetch();
+        if (!$recordCheck || (int)$recordCheck['id_gruppo'] !== $idGruppo) {
             http_response_code(404);
             echo json_encode(['error' => 'Impegno non trovato']);
             exit;
@@ -389,6 +493,26 @@ switch ($method) {
         $impegno = preparaImpegno($input, $idUtente, $idGruppo, $pdo);
         $pdo->beginTransaction();
         try {
+            $stmtGruppo = $pdo->prepare('SELECT titolo FROM gruppi WHERE id = :id');
+            $stmtGruppo->execute([':id' => $idGruppo]);
+            $titoloGruppo = (string)$stmtGruppo->fetchColumn();
+            $stmtPrecedenti = $pdo->prepare(
+                'SELECT visibile_a_tutti FROM agenda_impegni WHERE id = :id FOR UPDATE'
+            );
+            $stmtPrecedenti->execute([':id' => $idImpegno]);
+            $eraVisibileATutti = (bool)$stmtPrecedenti->fetchColumn();
+            $stmtIdsPrecedenti = $pdo->prepare(
+                'SELECT id_utente FROM agenda_impegni_utenti WHERE id_impegno = :id'
+            );
+            $stmtIdsPrecedenti->execute([':id' => $idImpegno]);
+            $idsPrecedenti = array_map('intval', array_column($stmtIdsPrecedenti->fetchAll(), 'id_utente'));
+            $destinatariPrecedenti = destinatariNotificaImpegno(
+                $pdo,
+                $idGruppo,
+                (int)$recordCheck['creato_da'],
+                $eraVisibileATutti,
+                $idsPrecedenti
+            );
             $stmt = $pdo->prepare("
                 UPDATE agenda_impegni
                 SET titolo = :titolo, descrizione = :descrizione, tutto_il_giorno = :tutto_il_giorno,
@@ -408,6 +532,21 @@ switch ($method) {
                 ':id' => $idImpegno,
             ]);
             sostituisciUtentiAutorizzati($pdo, $idImpegno, $impegno);
+            $destinatariSuccessivi = destinatariNotificaImpegno(
+                $pdo,
+                $idGruppo,
+                (int)$recordCheck['creato_da'],
+                $impegno['visibile_a_tutti'],
+                $impegno['utenti_autorizzati']
+            );
+            accodaDeltaNotificheImpegno(
+                $pdo,
+                $destinatariPrecedenti,
+                $destinatariSuccessivi,
+                $titoloGruppo,
+                $impegno['titolo'],
+                dettagliNotificaImpegno($impegno)
+            );
             $pdo->commit();
             echo json_encode(['message' => 'Impegno aggiornato']);
         } catch (Throwable $error) {
@@ -427,16 +566,45 @@ switch ($method) {
             echo json_encode(['error' => 'ID impegno non valido']);
             exit;
         }
-        $check = $pdo->prepare('SELECT id_gruppo FROM agenda_impegni WHERE id = :id');
+        $check = $pdo->prepare('SELECT * FROM agenda_impegni WHERE id = :id');
         $check->execute([':id' => $idImpegno]);
-        $gruppoImpegno = $check->fetchColumn();
-        if ($gruppoImpegno === false || (int)$gruppoImpegno !== $idGruppo) {
+        $impegnoEsistente = $check->fetch();
+        if (!$impegnoEsistente || (int)$impegnoEsistente['id_gruppo'] !== $idGruppo) {
             http_response_code(404);
             echo json_encode(['error' => 'Impegno non trovato']);
             exit;
         }
-        $stmt = $pdo->prepare('DELETE FROM agenda_impegni WHERE id = :id');
-        $stmt->execute([':id' => $idImpegno]);
+        $pdo->beginTransaction();
+        try {
+            $stmtIds = $pdo->prepare('SELECT id_utente FROM agenda_impegni_utenti WHERE id_impegno = :id');
+            $stmtIds->execute([':id' => $idImpegno]);
+            $idsInvitati = array_map('intval', array_column($stmtIds->fetchAll(), 'id_utente'));
+            $destinatariPrecedenti = destinatariNotificaImpegno(
+                $pdo,
+                $idGruppo,
+                (int)$impegnoEsistente['creato_da'],
+                (bool)$impegnoEsistente['visibile_a_tutti'],
+                $idsInvitati
+            );
+            $stmtGruppo = $pdo->prepare('SELECT titolo FROM gruppi WHERE id = :id');
+            $stmtGruppo->execute([':id' => $idGruppo]);
+            accodaDeltaNotificheImpegno(
+                $pdo,
+                $destinatariPrecedenti,
+                [],
+                (string)$stmtGruppo->fetchColumn(),
+                $impegnoEsistente['titolo'],
+                dettagliNotificaImpegno($impegnoEsistente)
+            );
+            $stmt = $pdo->prepare('DELETE FROM agenda_impegni WHERE id = :id');
+            $stmt->execute([':id' => $idImpegno]);
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
         echo json_encode(['message' => 'Impegno eliminato']);
         break;
 

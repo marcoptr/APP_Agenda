@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../auth/token.php';
+require_once __DIR__ . '/../lib/email.php';
 
 $utenteCorrente = verificaToken();
 $idUtente = (int)($utenteCorrente['id'] ?? 0);
@@ -9,6 +10,11 @@ $method = $_SERVER['REQUEST_METHOD'];
 $jsonInput = json_decode(file_get_contents('php://input'), true);
 $input = is_array($jsonInput) ? $jsonInput : ($method === 'POST' ? $_POST : []);
 $azione = $_GET['azione'] ?? $input['azione'] ?? '';
+$pdo->exec(
+    "UPDATE utenti
+     SET stato = 'rifiutato', invito_token_hash = NULL
+     WHERE stato = 'in_attesa' AND invito_scade_il <= UTC_TIMESTAMP()"
+);
 
 function erroreGruppi(int $status, string $messaggio): never
 {
@@ -174,7 +180,7 @@ switch ($method) {
             }
 
             $stmt = $pdo->prepare("
-                SELECT u.id, u.nome, u.cognome, u.attivo,
+                SELECT u.id, u.nome, u.cognome, u.attivo, u.stato,
                        EXISTS (
                            SELECT 1 FROM gruppi_utenti gu
                            WHERE gu.id_gruppo = :gruppo AND gu.id_utente = u.id
@@ -193,6 +199,7 @@ switch ($method) {
             $risultato = [
                 'trovato' => true,
                 'attivo' => (bool)$utente['attivo'],
+                'stato' => $utente['stato'],
                 'gia_membro' => (bool)$utente['gia_membro'],
                 'nome' => $utente['nome'],
                 'cognome' => $utente['cognome'],
@@ -211,7 +218,7 @@ switch ($method) {
             if ($azione === 'membri') {
                 if ($isAdminSistema) {
                     $stmt = $pdo->prepare("
-                        SELECT u.id, u.username, u.email, u.nome, u.cognome, gu.id_ruolo,
+                        SELECT u.id, u.username, u.email, u.nome, u.cognome, u.stato, gu.id_ruolo,
                                r.nome AS ruolo_nome, r.descrizione AS ruolo_descrizione
                         FROM gruppi_utenti gu
                         JOIN utenti u ON u.id = gu.id_utente
@@ -221,7 +228,7 @@ switch ($method) {
                     ");
                 } else {
                     $stmt = $pdo->prepare("
-                        SELECT u.id, u.email, u.nome, u.cognome
+                        SELECT u.id, u.email, u.nome, u.cognome, u.stato
                         FROM gruppi_utenti gu
                         JOIN utenti u ON u.id = gu.id_utente
                         WHERE gu.id_gruppo = :gruppo
@@ -233,7 +240,7 @@ switch ($method) {
                 $stmt = $pdo->prepare("
                     SELECT u.id, u.username, u.nome, u.cognome
                     FROM utenti u
-                    WHERE u.attivo = 1
+                    WHERE u.attivo = 1 AND u.stato = 'attivo'
                       AND NOT EXISTS (
                           SELECT 1 FROM gruppi_utenti gu
                           WHERE gu.id_gruppo = :gruppo AND gu.id_utente = u.id
@@ -355,6 +362,53 @@ switch ($method) {
             break;
         }
 
+        if ($azione === 'rinvia_conferma') {
+            $idGruppo = idGruppoValido($input['id_gruppo'] ?? null);
+            $idUtenteInvitato = filter_var(
+                $input['id_utente'] ?? null,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            if ($idUtenteInvitato === false) {
+                erroreGruppi(400, 'Identificativo utente non valido');
+            }
+            verificaAmministratoreGruppo($pdo, $idUtente, $idGruppo, $isAdminSistema);
+            $pdo->beginTransaction();
+            try {
+                $stmt = $pdo->prepare(
+                    "SELECT u.email, u.nome, u.cognome, u.stato
+                     FROM gruppi_utenti gu
+                     JOIN utenti u ON u.id = gu.id_utente
+                     WHERE gu.id_gruppo = :gruppo AND gu.id_utente = :utente
+                     FOR UPDATE"
+                );
+                $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtenteInvitato]);
+                $utenteInvitato = $stmt->fetch();
+                if (
+                    !$utenteInvitato
+                    || !in_array($utenteInvitato['stato'], ['in_attesa', 'rifiutato'], true)
+                ) {
+                    $pdo->rollBack();
+                    erroreGruppi(409, 'È possibile inviare un nuovo invito solo a un account in attesa o rifiutato');
+                }
+                accodaConfermaAccount(
+                    $pdo,
+                    $idUtenteInvitato,
+                    $utenteInvitato['email'],
+                    $utenteInvitato['nome'],
+                    $utenteInvitato['cognome']
+                );
+                $pdo->commit();
+                echo json_encode(['message' => 'Nuovo invito di conferma accodato']);
+            } catch (Throwable $errore) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $errore;
+            }
+            break;
+        }
+
         if ($azione === 'membro') {
             $idGruppo = idGruppoValido($input['id_gruppo'] ?? null);
             verificaAmministratoreGruppo($pdo, $idUtente, $idGruppo, $isAdminSistema);
@@ -405,8 +459,8 @@ switch ($method) {
             try {
                 if ($nuovoUtente !== null) {
                     $stmt = $pdo->prepare("
-                        INSERT INTO utenti (username, password, email, nome, cognome, id_ruolo, attivo)
-                        VALUES (:username, :password, :email, :nome, :cognome, 2, 1)
+                        INSERT INTO utenti (username, password, email, nome, cognome, id_ruolo, attivo, stato)
+                        VALUES (:username, :password, :email, :nome, :cognome, 2, 0, 'in_attesa')
                     ");
                     $stmt->execute([
                         ':username' => $nuovoUtente['username'],
@@ -416,8 +470,17 @@ switch ($method) {
                         ':cognome' => $nuovoUtente['cognome'],
                     ]);
                     $idUtenteGruppo = (int)$pdo->lastInsertId();
+                    accodaConfermaAccount(
+                        $pdo,
+                        $idUtenteGruppo,
+                        $nuovoUtente['email'],
+                        $nuovoUtente['nome'],
+                        $nuovoUtente['cognome']
+                    );
                 } else {
-                    $stmtAttivo = $pdo->prepare('SELECT id FROM utenti WHERE id = :id AND attivo = 1');
+                    $stmtAttivo = $pdo->prepare(
+                        "SELECT id FROM utenti WHERE id = :id AND attivo = 1 AND stato = 'attivo'"
+                    );
                     $stmtAttivo->execute([':id' => $idUtenteGruppo]);
                     if (!$stmtAttivo->fetchColumn()) {
                         erroreGruppi(400, 'L’utente selezionato non esiste o non è attivo');
@@ -434,7 +497,12 @@ switch ($method) {
                 ]);
                 $pdo->commit();
                 http_response_code($nuovoUtente === null ? 200 : 201);
-                echo json_encode(['message' => 'Utente assegnato al gruppo', 'id_utente' => $idUtenteGruppo]);
+                echo json_encode([
+                    'message' => $nuovoUtente === null
+                        ? 'Utente assegnato al gruppo'
+                        : 'Account creato e aggiunto al gruppo; invito di conferma accodato',
+                    'id_utente' => $idUtenteGruppo,
+                ]);
             } catch (PDOException $error) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
