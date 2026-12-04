@@ -24,6 +24,7 @@ import { getGroupIconUri } from '../utils/groupIcons';
 interface AgendaEvent {
   id: number;
   creato_da: number;
+  gruppo_titolo?: string;
   titolo: string;
   descrizione: string | null;
   tutto_il_giorno: boolean;
@@ -33,6 +34,7 @@ interface AgendaEvent {
   ora_fine: string | null;
   visibile_a_tutti: boolean;
   utenti_autorizzati: number[];
+  utenti_invitati?: { id: number; nome: string; cognome: string }[];
   creatore_nome: string;
   creatore_cognome: string;
 }
@@ -415,6 +417,7 @@ export default function AgendaScreen() {
   });
   const [giornoSelezionato, setGiornoSelezionato] = useState(oggi);
   const [impegni, setImpegni] = useState<AgendaEvent[]>([]);
+  const [invitatiVisibili, setInvitatiVisibili] = useState<number[]>([]);
   const [utenti, setUtenti] = useState<AgendaUser[]>([]);
   const [gruppi, setGruppi] = useState<AgendaGroup[]>([]);
   const [gruppiLoading, setGruppiLoading] = useState(true);
@@ -430,7 +433,9 @@ export default function AgendaScreen() {
 
   const chiaveMese = `${mese.anno}-${String(mese.indice + 1).padStart(2, '0')}`;
   const gruppoAttivo = gruppi.find((gruppo) => gruppo.id === gruppoAttivoId) ?? null;
+  const isAdminSistema = utente?.id_ruolo === 1;
   const puoGestireAgenda = gruppoAttivo?.id_ruolo === 1;
+  const puoMostrareInvitati = isAdminSistema || puoGestireAgenda;
   const puoGestireGruppi = utente?.id_ruolo === 1 || gruppi.some((gruppo) => gruppo.id_ruolo === 1);
   const proprietaPickerWeb = (label: string) => ({
     webPickerVisible: webPickerAttivo === label,
@@ -841,6 +846,9 @@ export default function AgendaScreen() {
               <View key={impegno.id} style={styles.eventCard}>
                 <View style={styles.eventInfo}>
                   <Text style={styles.eventTitle}>{impegno.titolo}</Text>
+                  {isAdminSistema && impegno.gruppo_titolo ? (
+                    <Text style={styles.eventGroup}>Gruppo: {impegno.gruppo_titolo}</Text>
+                  ) : null}
                   <Text style={styles.eventSchedule}>
                     {impegno.tutto_il_giorno
                       ? `Tutto il giorno · ${dataInizio}${impegno.data_fine !== impegno.data_inizio ? ` – ${dataFine}` : ''}`
@@ -853,6 +861,41 @@ export default function AgendaScreen() {
                       Creato da {impegno.creatore_nome} {impegno.creatore_cognome}
                     </Text>
                   ) : null}
+                  {puoMostrareInvitati && (
+                    <>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: invitatiVisibili.includes(impegno.id) }}
+                        onPress={() => setInvitatiVisibili((corrente) => (
+                          corrente.includes(impegno.id)
+                            ? corrente.filter((id) => id !== impegno.id)
+                            : [...corrente, impegno.id]
+                        ))}
+                        style={styles.inviteeButton}
+                      >
+                        <Text style={styles.inviteeButtonText}>
+                          {invitatiVisibili.includes(impegno.id)
+                            ? 'Nascondi utenti'
+                            : impegno.visibile_a_tutti
+                              ? 'Mostra utenti del gruppo'
+                              : 'Mostra utenti invitati'}
+                        </Text>
+                      </Pressable>
+                      {invitatiVisibili.includes(impegno.id) && (
+                        <View style={styles.inviteeList}>
+                          {impegno.utenti_invitati?.length ? (
+                            impegno.utenti_invitati.map((invitato) => (
+                              <Text key={invitato.id} style={styles.inviteeText}>
+                                {invitato.nome} {invitato.cognome}
+                              </Text>
+                            ))
+                          ) : (
+                            <Text style={styles.inviteeText}>Nessun utente invitato.</Text>
+                          )}
+                        </View>
+                      )}
+                    </>
+                  )}
                 </View>
                 {puoGestireAgenda && (
                   <View style={styles.eventActions}>
@@ -1072,10 +1115,15 @@ const styles = StyleSheet.create({
   eventCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
   eventInfo: { flex: 1, minWidth: 0 },
   eventTitle: { color: '#0f172a', fontSize: 16, fontWeight: '700' },
+  eventGroup: { marginTop: 4, color: '#475569', fontSize: 13, fontWeight: '600' },
   eventSchedule: { marginTop: 4, color: '#334155', fontSize: 13 },
   eventDescription: { marginTop: 6, color: '#475569', fontSize: 14, lineHeight: 19 },
   visibilityTag: { marginTop: 6, color: '#7c3aed', fontSize: 12, fontWeight: '600' },
   creatorText: { marginTop: 6, color: '#64748b', fontSize: 12 },
+  inviteeButton: { alignSelf: 'flex-start', marginTop: 8, paddingVertical: 4 },
+  inviteeButtonText: { color: '#2563eb', fontSize: 13, fontWeight: '600' },
+  inviteeList: { gap: 3, marginTop: 4, padding: 8, borderRadius: 6, backgroundColor: '#f8fafc' },
+  inviteeText: { color: '#475569', fontSize: 13 },
   eventActions: { gap: 6 },
   editButton: { alignItems: 'center', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 6, backgroundColor: '#0284c7' },
   deleteButton: { alignItems: 'center', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 6, backgroundColor: '#dc2626' },

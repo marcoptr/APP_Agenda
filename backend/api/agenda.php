@@ -4,6 +4,7 @@ require_once __DIR__ . '/../auth/token.php';
 
 $utenteCorrente = verificaToken();
 $idUtente = (int)($utenteCorrente['id'] ?? 0);
+$isAdminSistema = (int)($utenteCorrente['id_ruolo'] ?? 0) === 1;
 $method = $_SERVER['REQUEST_METHOD'];
 $input = json_decode(file_get_contents('php://input'), true);
 $input = is_array($input) ? $input : [];
@@ -205,7 +206,7 @@ function sostituisciUtentiAutorizzati(PDO $pdo, int $idImpegno, array $impegno):
 switch ($method) {
     case 'GET':
         $idGruppo = gruppoAgendaValido($_GET['id_gruppo'] ?? null);
-        verificaAccessoAgendaGruppo($pdo, $idUtente, $idGruppo);
+        $idRuoloGruppo = verificaAccessoAgendaGruppo($pdo, $idUtente, $idGruppo);
 
         if (($_GET['azione'] ?? '') === 'utenti') {
             $stmt = $pdo->prepare(
@@ -233,12 +234,14 @@ switch ($method) {
         }
         $fineMese = $inizioMese->modify('last day of this month')->format('Y-m-d');
         $stmt = $pdo->prepare("
-            SELECT e.id, e.creato_da, e.titolo, e.descrizione, e.tutto_il_giorno,
+            SELECT e.id, e.id_gruppo, g.titolo AS gruppo_titolo,
+                   e.creato_da, e.titolo, e.descrizione, e.tutto_il_giorno,
                    e.data_inizio, e.data_fine, e.ora_inizio, e.ora_fine,
                    e.visibile_a_tutti, e.creato_il, u.nome AS creatore_nome,
                    u.cognome AS creatore_cognome,
                    GROUP_CONCAT(DISTINCT au.id_utente ORDER BY au.id_utente) AS utenti_autorizzati
             FROM agenda_impegni e
+            JOIN gruppi g ON g.id = e.id_gruppo
             JOIN utenti u ON u.id = e.creato_da
             LEFT JOIN agenda_impegni_utenti au ON au.id_impegno = e.id
             WHERE e.id_gruppo = :gruppo
@@ -251,8 +254,9 @@ switch ($method) {
                       SELECT 1 FROM agenda_impegni_utenti permesso
                       WHERE permesso.id_impegno = e.id AND permesso.id_utente = :utente
                   )
+                  OR :admin_sistema = 1
               )
-            GROUP BY e.id, u.nome, u.cognome
+            GROUP BY e.id, g.titolo, u.nome, u.cognome
             ORDER BY e.data_inizio, e.ora_inizio, e.titolo
         ");
         $stmt->execute([
@@ -261,16 +265,65 @@ switch ($method) {
             ':inizio_mese' => $inizioMese->format('Y-m-d'),
             ':creatore' => $idUtente,
             ':utente' => $idUtente,
+            ':admin_sistema' => (int)$isAdminSistema,
         ]);
         $impegni = $stmt->fetchAll();
         foreach ($impegni as &$impegno) {
             $impegno['id'] = (int)$impegno['id'];
+            $impegno['id_gruppo'] = (int)$impegno['id_gruppo'];
             $impegno['creato_da'] = (int)$impegno['creato_da'];
             $impegno['tutto_il_giorno'] = (bool)$impegno['tutto_il_giorno'];
             $impegno['visibile_a_tutti'] = (bool)$impegno['visibile_a_tutti'];
             $impegno['utenti_autorizzati'] = $impegno['utenti_autorizzati'] === null
                 ? []
                 : array_map('intval', explode(',', $impegno['utenti_autorizzati']));
+        }
+        unset($impegno);
+
+        if (($isAdminSistema || $idRuoloGruppo === 1) && $impegni !== []) {
+            $placeholderImpegni = [];
+            $parametriImpegni = [];
+            foreach ($impegni as $indice => $impegno) {
+                $placeholder = ':impegno_' . $indice;
+                $placeholderImpegni[] = $placeholder;
+                $parametriImpegni[$placeholder] = $impegno['id'];
+            }
+            $stmtInvitati = $pdo->prepare(
+                'SELECT e.id AS id_impegno, u.id, u.nome, u.cognome
+                 FROM agenda_impegni e
+                 JOIN utenti u ON (
+                     (e.visibile_a_tutti = 1 AND u.attivo = 1 AND EXISTS (
+                         SELECT 1 FROM gruppi_utenti gu
+                         WHERE gu.id_gruppo = e.id_gruppo AND gu.id_utente = u.id
+                     ))
+                     OR (e.visibile_a_tutti = 0 AND EXISTS (
+                         SELECT 1 FROM agenda_impegni_utenti au
+                         WHERE au.id_impegno = e.id AND au.id_utente = u.id
+                     ))
+                 )
+                 WHERE e.id IN (' . implode(', ', $placeholderImpegni) . ')
+                 ORDER BY u.nome, u.cognome'
+            );
+            $stmtInvitati->execute($parametriImpegni);
+            $invitatiPerImpegno = [];
+            foreach ($stmtInvitati->fetchAll() as $invitato) {
+                $idImpegno = (int)$invitato['id_impegno'];
+                $invitatiPerImpegno[$idImpegno][] = [
+                    'id' => (int)$invitato['id'],
+                    'nome' => $invitato['nome'],
+                    'cognome' => $invitato['cognome'],
+                ];
+            }
+            foreach ($impegni as &$impegno) {
+                $impegno['utenti_invitati'] = $invitatiPerImpegno[$impegno['id']] ?? [];
+            }
+            unset($impegno);
+        } else {
+            foreach ($impegni as &$impegno) {
+                unset($impegno['gruppo_titolo']);
+                unset($impegno['id_gruppo']);
+            }
+            unset($impegno);
         }
         echo json_encode($impegni);
         break;
