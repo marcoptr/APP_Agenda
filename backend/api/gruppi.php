@@ -511,6 +511,11 @@ switch ($method) {
                     erroreGruppi(409, 'Username o email già esistenti, oppure utente già presente nel gruppo');
                 }
                 throw $error;
+            } catch (RuntimeException $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                erroreGruppi(500, $error->getMessage());
             } catch (Throwable $error) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();

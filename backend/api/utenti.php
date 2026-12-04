@@ -14,6 +14,28 @@ switch ($method) {
              SET stato = 'rifiutato', invito_token_hash = NULL
              WHERE stato = 'in_attesa' AND invito_scade_il <= UTC_TIMESTAMP()"
         );
+        if (($_GET['azione'] ?? '') === 'verifica_email') {
+            $email = trim(is_string($_GET['email'] ?? null) ? $_GET['email'] : '');
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 150) {
+                http_response_code(400);
+                echo json_encode(['error' => 'Indirizzo e-mail non valido']);
+                exit;
+            }
+            $stmt = $pdo->prepare(
+                'SELECT nome, cognome FROM utenti WHERE email = :email LIMIT 1'
+            );
+            $stmt->execute([':email' => $email]);
+            $utenteEsistente = $stmt->fetch();
+            echo json_encode($utenteEsistente
+                ? [
+                    'trovato' => true,
+                    'nome' => $utenteEsistente['nome'],
+                    'cognome' => $utenteEsistente['cognome'],
+                ]
+                : ['trovato' => false]);
+            break;
+        }
+
         $stmt = $pdo->query("
             SELECT u.id, u.username, u.email, u.nome, u.cognome, u.id_ruolo,
                    r.nome AS ruolo_nome, r.descrizione AS ruolo_descrizione, u.attivo, u.stato,
@@ -124,6 +146,12 @@ switch ($method) {
             } else {
                 echo json_encode(['error' => 'Username già esistente']);
             }
+        } catch (RuntimeException $errore) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            http_response_code(500);
+            echo json_encode(['error' => $errore->getMessage()]);
         } catch (Throwable $errore) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();

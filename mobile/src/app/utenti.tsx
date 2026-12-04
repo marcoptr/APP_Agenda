@@ -13,6 +13,12 @@ interface Ruolo {
   descrizione: string;
 }
 
+interface VerificaEmailUtente {
+  trovato: boolean;
+  nome?: string;
+  cognome?: string;
+}
+
 export default function GestioneUtentiScreen() {
   const { token, utente: adminCorrente, aggiornaUtenteCorrente } = useAuth();
   const router = useRouter();
@@ -156,20 +162,37 @@ export default function GestioneUtentiScreen() {
         return;
       }
     }
-    const metodo = editId ? 'PUT' : 'POST';
-    const body = {
-      id: editId,
-      username,
-      password,
-      email,
-      nome,
-      cognome,
-      id_ruolo: idRuolo,
-      attivo,
-      stato: editId ? statoUtente : undefined,
-    };
 
     try {
+      if (!editId) {
+        const verificaResponse = await fetch(
+          `${API_BASE_URL}/api/utenti.php?azione=verifica_email&email=${encodeURIComponent(email.trim())}`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        const verifica = await verificaResponse.json() as VerificaEmailUtente & { error?: string };
+        if (!verificaResponse.ok) {
+          throw new Error(verifica.error || 'Impossibile verificare l’indirizzo e-mail');
+        }
+        if (verifica.trovato) {
+          setErroreForm(
+            `Esiste già un account con questa e-mail (${verifica.nome ?? ''} ${verifica.cognome ?? ''}). Chiudi questa finestra e usa “Modifica” per aggiornare l’account esistente.`,
+          );
+          return;
+        }
+      }
+
+      const metodo = editId ? 'PUT' : 'POST';
+      const body = {
+        id: editId,
+        username,
+        password,
+        email,
+        nome,
+        cognome,
+        id_ruolo: idRuolo,
+        attivo,
+        stato: editId ? statoUtente : undefined,
+      };
       const res = await fetch(`${API_BASE_URL}/api/utenti.php`, {
         method: metodo,
         headers: {
@@ -207,8 +230,8 @@ export default function GestioneUtentiScreen() {
         ? data.message || 'Utente creato; invito di conferma accodato.'
         : 'Utente aggiornato.');
       caricaUtenti();
-    } catch {
-      setErroreForm('Errore di rete');
+    } catch (error) {
+      setErroreForm(error instanceof Error ? error.message : 'Impossibile verificare o salvare l’utente');
     }
   };
 

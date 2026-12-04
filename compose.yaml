@@ -13,11 +13,18 @@ services:
     networks:
       - app_network
 
+  composer-install:
+    image: composer:2
+    working_dir: /var/www/html
+    volumes:
+      - ./backend:/var/www/html
+    command: install --no-dev --no-interaction --prefer-dist
+
   php:
     image: php:8.4-fpm-alpine
     container_name: app_php
     working_dir: /var/www/html
-    command: sh -c "apk add --no-cache ca-certificates composer && update-ca-certificates && echo 'upload_max_filesize=6M' > /usr/local/etc/php/conf.d/uploads.ini && echo 'post_max_size=7M' >> /usr/local/etc/php/conf.d/uploads.ini && mkdir -p /var/lib/app-config /var/lib/app-media && chown -R www-data:www-data /var/lib/app-config /var/lib/app-media && chmod 700 /var/lib/app-config && chmod 755 /var/lib/app-media && docker-php-ext-install pdo pdo_mysql && composer install --no-dev --no-interaction && php-fpm"
+    command: sh -c "apk add --no-cache ca-certificates && update-ca-certificates && echo 'upload_max_filesize=6M' > /usr/local/etc/php/conf.d/uploads.ini && echo 'post_max_size=7M' >> /usr/local/etc/php/conf.d/uploads.ini && mkdir -p /var/lib/app-config /var/lib/app-media && chown -R www-data:www-data /var/lib/app-config /var/lib/app-media && chmod 700 /var/lib/app-config && chmod 755 /var/lib/app-media && docker-php-ext-install pdo pdo_mysql && php-fpm"
     volumes:
       - ./backend:/var/www/html
       - app_config:/var/lib/app-config
@@ -40,7 +47,10 @@ services:
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Agenda}
     depends_on:
-      - db
+      db:
+        condition: service_started
+      composer-install:
+        condition: service_completed_successfully
     networks:
       - app_network
 
