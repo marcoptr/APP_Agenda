@@ -1,3 +1,5 @@
+-- Schema completo corrente per installazioni nuove. Il database app_db deve già esistere.
+-- Per aggiornare un database esistente, applicare solo le migrazioni mancanti.
 USE `app_db`;
 
 -- 1. Tabella Ruoli
@@ -11,6 +13,8 @@ CREATE TABLE IF NOT EXISTS ruoli (
 INSERT IGNORE INTO ruoli (id, nome, descrizione) VALUES 
 (1, 'admin', 'Amministratore di sistema'),
 (2, 'user', 'Utente');
+INSERT IGNORE INTO ruoli (nome, descrizione)
+VALUES ('gestore_gruppi', 'Gestore gruppi');
 
 -- 2. Tabella Utenti
 CREATE TABLE IF NOT EXISTS utenti (
@@ -93,4 +97,14 @@ CREATE TABLE IF NOT EXISTS email_outbox (
     creato_il TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_email_outbox_pendente (inviato_il, invia_dopo, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS app_configurazione (
+    id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+    testo_dashboard TEXT NOT NULL,
+    immagine VARCHAR(40) DEFAULT NULL,
+    aggiornato_il TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO app_configurazione (id, testo_dashboard)
+VALUES (1, '');
 
