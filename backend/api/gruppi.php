@@ -6,6 +6,9 @@ require_once __DIR__ . '/../lib/email.php';
 $utenteCorrente = verificaToken();
 $idUtente = (int)($utenteCorrente['id'] ?? 0);
 $isAdminSistema = (int)($utenteCorrente['id_ruolo'] ?? 0) === 1;
+$stmtRuoloUtente = $pdo->prepare('SELECT nome FROM ruoli WHERE id = :id');
+$stmtRuoloUtente->execute([':id' => (int)($utenteCorrente['id_ruolo'] ?? 0)]);
+$isGestoreGruppi = $stmtRuoloUtente->fetchColumn() === 'gestore_gruppi';
 $method = $_SERVER['REQUEST_METHOD'];
 $jsonInput = json_decode(file_get_contents('php://input'), true);
 $input = is_array($jsonInput) ? $jsonInput : ($method === 'POST' ? $_POST : []);
@@ -297,8 +300,8 @@ switch ($method) {
             if (isset($input['id']) && $input['id'] !== '') {
                 $idGruppo = idGruppoValido($input['id']);
                 verificaAmministratoreGruppo($pdo, $idUtente, $idGruppo, $isAdminSistema);
-            } elseif (!$isAdminSistema) {
-                erroreGruppi(403, 'Creare un gruppo è riservato agli amministratori di sistema');
+            } elseif (!$isAdminSistema && !$isGestoreGruppi) {
+                erroreGruppi(403, 'Creare un gruppo è riservato agli amministratori di sistema e ai gestori dei gruppi');
             }
 
             $nuovoGruppo = $idGruppo === null;
@@ -525,8 +528,8 @@ switch ($method) {
             break;
         }
 
-        if (!$isAdminSistema) {
-            erroreGruppi(403, 'Creare un gruppo è riservato agli amministratori di sistema');
+        if (!$isAdminSistema && !$isGestoreGruppi) {
+            erroreGruppi(403, 'Creare un gruppo è riservato agli amministratori di sistema e ai gestori dei gruppi');
         }
         $gruppo = validaDatiGruppo($input);
         $pdo->beginTransaction();

@@ -78,6 +78,14 @@ switch ($method) {
             exit;
         }
 
+        $check = $pdo->prepare('SELECT nome FROM ruoli WHERE id = :id');
+        $check->execute([':id' => $id]);
+        if ($check->fetchColumn() === 'gestore_gruppi' && $nome !== 'gestore_gruppi') {
+            http_response_code(400);
+            echo json_encode(['error' => 'Il codice del ruolo Gestore gruppi non può essere modificato']);
+            exit;
+        }
+
         try {
             $stmt = $pdo->prepare('UPDATE ruoli SET nome = :nome, descrizione = :descrizione WHERE id = :id');
             $stmt->execute([':nome' => $nome, ':descrizione' => $descrizione, ':id' => $id]);
@@ -104,11 +112,17 @@ switch ($method) {
             exit;
         }
 
-        $check = $pdo->prepare('SELECT id FROM ruoli WHERE id = :id');
+        $check = $pdo->prepare('SELECT nome FROM ruoli WHERE id = :id');
         $check->execute([':id' => $id]);
-        if (!$check->fetchColumn()) {
+        $nomeRuolo = $check->fetchColumn();
+        if ($nomeRuolo === false) {
             http_response_code(404);
             echo json_encode(['error' => 'Ruolo non trovato']);
+            exit;
+        }
+        if ($nomeRuolo === 'gestore_gruppi') {
+            http_response_code(400);
+            echo json_encode(['error' => 'Il ruolo Gestore gruppi non può essere eliminato']);
             exit;
         }
 
