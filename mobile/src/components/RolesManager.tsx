@@ -165,7 +165,7 @@ export default function RolesManager() {
           Le descrizioni sono mostrate nella gestione utenti e nella barra superiore.
         </Text>
         <Text style={styles.notice}>
-          Il ruolo con ID 1 mantiene i privilegi amministrativi e non può essere eliminato.
+          Il ruolo con ID 1 mantiene i privilegi amministrativi. Il ruolo Gestore gruppi consente di creare gruppi senza privilegi di amministrazione dell’APP e non può essere eliminato.
         </Text>
 
         {messaggio ? <Text style={styles.success}>{messaggio}</Text> : null}
@@ -203,11 +203,11 @@ export default function RolesManager() {
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  disabled={ruolo.id === 1 || ruolo.utenti_assegnati > 0}
+                  disabled={ruolo.id === 1 || ruolo.nome === 'gestore_gruppi' || ruolo.utenti_assegnati > 0}
                   onPress={() => confermaEliminazione(ruolo)}
                   style={[
                     styles.deleteButton,
-                    (ruolo.id === 1 || ruolo.utenti_assegnati > 0) && styles.disabledButton,
+                    (ruolo.id === 1 || ruolo.nome === 'gestore_gruppi' || ruolo.utenti_assegnati > 0) && styles.disabledButton,
                   ]}
                 >
                   <Text style={styles.actionText}>Elimina</Text>
@@ -238,6 +238,7 @@ export default function RolesManager() {
               style={styles.input}
               value={nome}
               onChangeText={setNome}
+              editable={!(modificaId !== null && ruoli.find((ruolo) => ruolo.id === modificaId)?.nome === 'gestore_gruppi')}
               autoCapitalize="none"
               autoCorrect={false}
               maxLength={50}

@@ -12,6 +12,7 @@ export default function ConfigurazioneScreen() {
   const { token, utente } = useAuth();
   const router = useRouter();
   const isAdminSistema = utente?.id_ruolo === 1;
+  const isGestoreGruppi = utente?.ruolo_nome === 'gestore_gruppi';
   const [verificaGruppi, setVerificaGruppi] = useState<{
     token: string;
     isAdmin: boolean;
@@ -70,6 +71,8 @@ export default function ConfigurazioneScreen() {
         <Text style={styles.description}>
           {isAdminSistema
             ? 'Gestisci i gruppi e le impostazioni globali.'
+            : isGestoreGruppi
+              ? 'Crea gruppi e gestisci quelli di cui sei amministratore.'
             : isAdminGruppo
               ? 'Gestisci i gruppi di cui sei amministratore.'
               : 'Opzioni di configurazione disponibili.'}
@@ -77,7 +80,7 @@ export default function ConfigurazioneScreen() {
 
         {erroreVerifica ? <Text style={styles.error}>{erroreVerifica}</Text> : null}
 
-        {(isAdminSistema || isAdminGruppo) && (
+        {(isAdminSistema || isGestoreGruppi || isAdminGruppo) && (
           <Pressable
             accessibilityRole="button"
             onPress={() => router.push('/gruppi')}

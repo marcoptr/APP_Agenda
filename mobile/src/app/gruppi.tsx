@@ -109,6 +109,8 @@ export default function GruppiScreen() {
   const router = useRouter();
   const scrollViewRef = useRef<ScrollViewInstance>(null);
   const isAdminSistema = utente?.id_ruolo === 1;
+  const isGestoreGruppi = utente?.ruolo_nome === 'gestore_gruppi';
+  const puoCreareGruppi = isAdminSistema || isGestoreGruppi;
   const [gruppi, setGruppi] = useState<Gruppo[]>([]);
   const [ruoli, setRuoli] = useState<Ruolo[]>([]);
   const [membri, setMembri] = useState<Membro[]>([]);
@@ -609,7 +611,7 @@ export default function GruppiScreen() {
             <Text style={styles.subtitle}>Ogni gruppo ha la propria Agenda e i propri utenti.</Text>
           </View>
         </View>
-        {isAdminSistema && (
+        {puoCreareGruppi && (
           <Pressable
             accessibilityRole="button"
             onPress={() => {
@@ -631,7 +633,7 @@ export default function GruppiScreen() {
         {erroreGruppo ? <Text style={styles.error}>{erroreGruppo}</Text> : null}
         {messaggioGruppo ? <Text style={styles.success}>{messaggioGruppo}</Text> : null}
 
-        {creazioneVisibile && isAdminSistema && (
+        {creazioneVisibile && puoCreareGruppi && (
           <View style={styles.form}>
             {campoGruppo('Titolo *', 'titolo', 'Nome del gruppo')}
             {campoGruppo('Descrizione', 'descrizione', 'Descrizione del gruppo', true)}
@@ -645,7 +647,9 @@ export default function GruppiScreen() {
 
         {gruppi.length === 0 ? (
           <Text style={styles.empty}>
-            {isAdminSistema ? 'Crea il primo gruppo per iniziare.' : 'Non sei ancora stato assegnato a un gruppo.'}
+            {puoCreareGruppi
+              ? 'Crea il primo gruppo per iniziare.'
+              : 'Non sei ancora stato assegnato a un gruppo.'}
           </Text>
         ) : (
           <View style={styles.groupList}>

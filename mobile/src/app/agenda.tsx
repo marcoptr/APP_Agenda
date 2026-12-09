@@ -770,7 +770,7 @@ export default function AgendaScreen() {
               </Pressable>
             ))}
             {puoGestireGruppi && (
-              <Pressable accessibilityRole="button" onPress={() => router.push('/configurazione')} style={styles.manageGroupsButton}>
+              <Pressable accessibilityRole="button" onPress={() => router.push('/gruppi')} style={styles.manageGroupsButton}>
                 <Text style={styles.manageGroupsText}>Gestisci gruppi</Text>
               </Pressable>
             )}
@@ -784,7 +784,7 @@ export default function AgendaScreen() {
           <View style={styles.noGroupNotice}>
             <Text style={styles.emptyText}>Per visualizzare un’Agenda devi appartenere a un gruppo.</Text>
             {utente?.id_ruolo === 1 && (
-              <Pressable accessibilityRole="button" onPress={() => router.push('/configurazione')} style={styles.manageGroupsButton}>
+              <Pressable accessibilityRole="button" onPress={() => router.push('/gruppi')} style={styles.manageGroupsButton}>
                 <Text style={styles.manageGroupsText}>Apri gestione gruppi</Text>
               </Pressable>
             )}

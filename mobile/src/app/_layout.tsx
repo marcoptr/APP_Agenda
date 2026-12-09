@@ -19,9 +19,10 @@ function RootNavigator() {
   const inConfermaAccount = segments[0] === 'conferma-account';
   const mostraShell = Boolean(utente) && !inLogin && !inConfermaAccount;
   const isAdmin = utente?.id_ruolo === 1;
+  const isGestoreGruppi = utente?.ruolo_nome === 'gestore_gruppi';
   const isAdminGruppo = verificaGruppi?.token === token && verificaGruppi.isAdmin;
   const erroreVerificaGruppi = verificaGruppi?.token === token ? verificaGruppi.errore : null;
-  const mostraConfigurazione = isAdmin || isAdminGruppo;
+  const mostraConfigurazione = isAdmin || isGestoreGruppi || isAdminGruppo;
   const sezioneProtetta = segments[0] === 'utenti' || segments[0] === 'configura';
 
   useEffect(() => {

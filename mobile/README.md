@@ -27,11 +27,10 @@ la password attuale e una nuova password di almeno 8 caratteri.
 
 Gli amministratori possono aprire **Configura → Database** per impostare host, porta,
 username, password, schema e uso di TLS. La prova di connessione verifica anche che
-siano presenti le tabelle `ruoli`, `utenti` e `email_outbox`; per inizializzarle usare
-`../docs/scripts.sql`.
-La tabella `ruoli` contiene anche `descrizione`, mostrata nella barra superiore dopo il login.
-Per un database esistente, applicare una volta `../docs/migrations/001_add_role_description.sql`
-sullo schema configurato.
+siano presenti le tabelle principali. Per un database nuovo, creare prima lo schema MySQL
+`app_db` e poi eseguire una sola volta `../docs/scripts.sql`: è lo schema completo corrente,
+con ruoli, utenti, gruppi, Agenda, inviti e configurazione APP. Non eseguire le migrazioni
+successive su un database inizializzato con questo file.
 La voce **Configurazione** raccoglie la gestione dei gruppi per gli utenti autorizzati e le
 impostazioni globali, queste ultime riservate agli amministratori di sistema. Le impostazioni
 globali organizzano le funzioni in un sotto-menu (Database, APP, Ruoli e Utenti). Gli
@@ -40,8 +39,8 @@ privilegi amministrativi e i ruoli assegnati non si possono eliminare.
 
 ## Gruppi e Agenda
 
-Gli amministratori di sistema creano i gruppi; l'identificativo numerico univoco viene assegnato
-automaticamente dal database.
+Gli amministratori di sistema e gli utenti con ruolo globale **Gestore gruppi** possono creare
+i gruppi; l'identificativo numerico univoco viene assegnato automaticamente dal database.
 Il creatore diventa il primo amministratore del gruppo. Gli amministratori di gruppo possono
 modificare i dati del gruppo e creare, modificare ed eliminare gli impegni. Solo gli amministratori
 del gruppo possono aggiungere un nuovo account al proprio gruppo dopo aver verificato l'e-mail;
@@ -57,20 +56,13 @@ dell'interfaccia. Se il gruppo ha un link configurato, è possibile aprirlo tocc
 nell'Agenda: sul web si apre una nuova scheda, sui dispositivi mobili il browser predefinito.
 Ogni gruppo deve mantenere almeno un amministratore.
 
-Per database già aggiornati con l'Agenda, applicare una volta
-`../docs/migrations/003_create_groups.sql` sullo schema configurato. Questa migrazione elimina
-gli impegni attualmente presenti, come richiesto, quindi crea i gruppi e rende obbligatorio il
-gruppo per ogni nuovo impegno. Per nuovi database, usare `../docs/scripts.sql`, che include lo
-schema aggiornato. Dopo la migrazione, un amministratore di sistema deve creare il primo gruppo
-e assegnare gli utenti.
-
-Per un database che ha già applicato la migrazione 003, applicare anche una volta
-`../docs/migrations/004_group_icons_and_generated_ids.sql`. La migrazione abilita gli identificativi
-automatici dei gruppi e allarga il campo per salvare il nome dell'immagine dell'icona.
-
-Applicare una volta `../docs/migrations/005_email_account_confirmation.sql` ai database esistenti.
-I nuovi account restano in attesa di conferma; il link ricevuto via e-mail scade dopo 60 minuti,
-dopodiché l'account risulta rifiutato. Gli amministratori possono reinviare l'invito senza limiti.
+Per database esistenti, le migrazioni in `../docs/migrations/` servono solo per applicare gli
+aggiornamenti che mancano rispetto alla versione già installata. In particolare, la migrazione
+003 elimina gli impegni presenti: non applicarla a un database che li deve conservare. Il file
+`../docs/scripts.sql` rappresenta invece lo schema completo aggiornato per una nuova installazione.
+Include anche il ruolo globale **Gestore gruppi**, assegnabile dall'amministratore di sistema:
+chi lo possiede può creare gruppi e diventa amministratore dei gruppi creati, senza privilegi di
+amministrazione dell'APP. Come gli altri ruoli globali, è assegnabile un solo ruolo per utente.
 Copiare `.env.example` in `.env`, configurare SMTP e `APP_PUBLIC_URL` (senza aggiungere le credenziali
 al repository) e avviare
 anche il servizio `email-worker` di Docker Compose per spedire le e-mail e aggiornare gli inviti
