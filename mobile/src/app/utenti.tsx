@@ -301,7 +301,6 @@ export default function GestioneUtentiScreen() {
 
       <View style={styles.listCard}>
         <Text style={styles.headerTitle}>Elenco utenti</Text>
-        {feedback ? <Text style={styles.feedback}>{feedback}</Text> : null}
         {loading ? (
           <ActivityIndicator size="large" color="#2563eb" style={{ marginTop: 40 }} />
         ) : (
@@ -309,31 +308,12 @@ export default function GestioneUtentiScreen() {
             style={styles.userList}
             data={utenti}
             keyExtractor={(item) => item.id.toString()}
+            ListHeaderComponent={feedback ? <Text style={styles.feedback}>{feedback}</Text> : undefined}
             contentContainerStyle={{ paddingBottom: 40 }}
             renderItem={({ item }) => (
               <View style={styles.userCard}>
-                <View style={styles.userHeader}>
-                  <View style={styles.userDetails}>
-                    <Text style={styles.userName}>{item.nome} {item.cognome}</Text>
-                    <Text style={styles.usernameTag}>Username: {item.username}</Text>
-                  </View>
-                  <View style={styles.actions}>
-                    <TouchableOpacity style={styles.editBtn} onPress={() => apriModifica(item)}>
-                      <Text style={styles.actionText}>Modifica</Text>
-                    </TouchableOpacity>
-                    {item.id !== adminCorrente?.id && (
-                      <TouchableOpacity style={styles.delBtn} onPress={() => eliminaUtente(item.id, item.username)}>
-                        <Text style={styles.actionText}>Elimina</Text>
-                      </TouchableOpacity>
-                    )}
-                    {(item.stato === 'in_attesa' || item.stato === 'rifiutato') && (
-                      <TouchableOpacity style={styles.resendBtn} onPress={() => void rinviaConferma(item.id)}>
-                        <Text style={styles.actionText}>Reinvia invito</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                </View>
-
+                <Text style={styles.userName}>{item.nome} {item.cognome}</Text>
+                <Text style={styles.usernameTag}>Username: {item.username}</Text>
                 <Text style={styles.userEmail}>{item.email}</Text>
                 <View style={styles.badgesRow}>
                   <Text style={[styles.badge, item.id_ruolo === 1 ? styles.badgeAdmin : styles.badgeUser]}>
@@ -342,6 +322,23 @@ export default function GestioneUtentiScreen() {
                   <Text style={[styles.badge, item.stato === 'attivo' ? styles.badgeActive : styles.badgeInactive]}>
                     {item.stato.replace('_', ' ').toUpperCase()}
                   </Text>
+                </View>
+                <View style={styles.actions}>
+                  <View style={styles.userActions}>
+                    <TouchableOpacity style={styles.editBtn} onPress={() => apriModifica(item)}>
+                      <Text style={styles.actionText}>Modifica</Text>
+                    </TouchableOpacity>
+                    {item.id !== adminCorrente?.id && (
+                      <TouchableOpacity style={styles.delBtn} onPress={() => eliminaUtente(item.id, item.username)}>
+                        <Text style={styles.actionText}>Elimina</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  {(item.stato === 'in_attesa' || item.stato === 'rifiutato') && (
+                    <TouchableOpacity style={styles.resendBtn} onPress={() => void rinviaConferma(item.id)}>
+                      <Text style={styles.actionText}>Reinvia invito</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               </View>
             )}
@@ -445,8 +442,6 @@ const styles = StyleSheet.create({
   addButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2563eb', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 8 },
   addButtonText: { color: '#fff', fontWeight: 'bold' },
   userCard: { backgroundColor: '#fff', padding: 16, borderRadius: 10, marginBottom: 10, maxWidth: 700, width: '100%', alignSelf: 'center', elevation: 2 },
-  userHeader: { flexDirection: 'row', alignItems: 'flex-start' },
-  userDetails: { flex: 1, minWidth: 0 },
   userName: { fontSize: 16, fontWeight: 'bold', color: '#0f172a' },
   usernameTag: { fontWeight: 'normal', color: '#64748b' },
   userEmail: { fontSize: 14, color: '#475569', marginTop: 2 },
@@ -458,7 +453,8 @@ const styles = StyleSheet.create({
   badgeInactive: { backgroundColor: '#fee2e2', color: '#b91c1c' },
   feedback: { marginVertical: 8, padding: 10, borderRadius: 6, backgroundColor: '#eff6ff', color: '#1d4ed8' },
   pendingNote: { marginBottom: 14, color: '#64748b', fontSize: 13, lineHeight: 19 },
-  actions: { flexDirection: 'row', alignSelf: 'flex-start', flexShrink: 0, gap: 8, marginLeft: 8 },
+  actions: { alignItems: 'flex-end', alignSelf: 'stretch', gap: 8, marginTop: 12 },
+  userActions: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, maxWidth: '100%' },
   editBtn: { backgroundColor: '#0284c7', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
   delBtn: { backgroundColor: '#dc2626', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
   resendBtn: { backgroundColor: '#7c3aed', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
