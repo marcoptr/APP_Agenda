@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 
 interface GruppoConfigurazione {
   id_ruolo: number | null;
+  ruolo_nome: string | null;
 }
 
 export default function ConfigurazioneScreen() {
@@ -37,7 +38,8 @@ export default function ConfigurazioneScreen() {
         if (mounted) {
           setVerificaGruppi({
             token,
-            isAdmin: gruppi.some((gruppo) => Number(gruppo.id_ruolo) === 1),
+            isAdmin: gruppi.some((gruppo) =>
+              Number(gruppo.id_ruolo) === 1 || gruppo.ruolo_nome === 'gestore_gruppi'),
           });
         }
       })
@@ -72,9 +74,9 @@ export default function ConfigurazioneScreen() {
           {isAdminSistema
             ? 'Gestisci i gruppi e le impostazioni globali.'
             : isGestoreGruppi
-              ? 'Crea gruppi e gestisci quelli di cui sei amministratore.'
+              ? 'Crea gruppi e gestisci quelli di cui sei gestore.'
             : isAdminGruppo
-              ? 'Gestisci i gruppi di cui sei amministratore.'
+              ? 'Gestisci i gruppi di cui sei gestore.'
               : 'Opzioni di configurazione disponibili.'}
         </Text>
 

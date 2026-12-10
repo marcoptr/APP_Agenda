@@ -53,6 +53,7 @@ interface AgendaGroup {
   icona: string | null;
   link_esterno: string | null;
   id_ruolo: number | null;
+  ruolo_nome: string | null;
 }
 
 function IconaGruppoAgenda({ gruppo }: { gruppo: AgendaGroup }) {
@@ -422,6 +423,7 @@ export default function AgendaScreen() {
   const [gruppi, setGruppi] = useState<AgendaGroup[]>([]);
   const [gruppiLoading, setGruppiLoading] = useState(true);
   const [gruppiVisibili, setGruppiVisibili] = useState(false);
+  const [filtroGruppi, setFiltroGruppi] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errore, setErrore] = useState('');
@@ -433,10 +435,17 @@ export default function AgendaScreen() {
 
   const chiaveMese = `${mese.anno}-${String(mese.indice + 1).padStart(2, '0')}`;
   const gruppoAttivo = gruppi.find((gruppo) => gruppo.id === gruppoAttivoId) ?? null;
+  const gruppiFiltrati = useMemo(() => {
+    const filtro = filtroGruppi.trim().toLocaleLowerCase();
+    return filtro
+      ? gruppi.filter((gruppo) => gruppo.titolo.toLocaleLowerCase().includes(filtro))
+      : gruppi;
+  }, [filtroGruppi, gruppi]);
   const isAdminSistema = utente?.id_ruolo === 1;
-  const puoGestireAgenda = gruppoAttivo?.id_ruolo === 1;
+  const puoGestireAgenda = gruppoAttivo?.id_ruolo === 1 || gruppoAttivo?.ruolo_nome === 'gestore_gruppi';
   const puoMostrareInvitati = isAdminSistema || puoGestireAgenda;
-  const puoGestireGruppi = utente?.id_ruolo === 1 || gruppi.some((gruppo) => gruppo.id_ruolo === 1);
+  const puoGestireGruppi = isAdminSistema || gruppi.some((gruppo) =>
+    gruppo.id_ruolo === 1 || gruppo.ruolo_nome === 'gestore_gruppi');
   const proprietaPickerWeb = (label: string) => ({
     webPickerVisible: webPickerAttivo === label,
     onWebPickerToggle: () => setWebPickerAttivo((corrente) => (corrente === label ? null : label)),
@@ -474,13 +483,17 @@ export default function AgendaScreen() {
       })
       .then((data) => {
         if (mounted) {
-          const memberships = data
-            .filter((item) => item.id_ruolo !== null)
-            .map((item) => ({ ...item, id: Number(item.id), id_ruolo: Number(item.id_ruolo) }));
-          setGruppi(memberships);
-          const selected = memberships.some((item) => item.id === gruppoAttivoId)
+          const gruppiDisponibili = data
+            .filter((item) => isAdminSistema || item.id_ruolo !== null)
+            .map((item) => ({
+              ...item,
+              id: Number(item.id),
+              id_ruolo: item.id_ruolo === null ? null : Number(item.id_ruolo),
+            }));
+          setGruppi(gruppiDisponibili);
+          const selected = gruppiDisponibili.some((item) => item.id === gruppoAttivoId)
             ? gruppoAttivoId
-            : memberships[0]?.id ?? null;
+            : gruppiDisponibili[0]?.id ?? null;
           if (selected !== gruppoAttivoId) impostaGruppoAttivo(selected);
           setErrore('');
         }
@@ -497,7 +510,7 @@ export default function AgendaScreen() {
     return () => {
       mounted = false;
     };
-  }, [token, gruppoAttivoId, impostaGruppoAttivo]);
+  }, [isAdminSistema, token, gruppoAttivoId, impostaGruppoAttivo]);
 
   useEffect(() => {
     if (!token || !gruppoAttivoId) return;
@@ -669,6 +682,7 @@ export default function AgendaScreen() {
   const selezionaGruppoAgenda = (gruppo: AgendaGroup) => {
     impostaGruppoAttivo(gruppo.id);
     setGruppiVisibili(false);
+    setFiltroGruppi('');
     setFormVisibile(false);
     setWebPickerAttivo(null);
     setLoading(true);
@@ -723,8 +737,10 @@ export default function AgendaScreen() {
                 {gruppi.length > 1 && (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityState={{ expanded: gruppiVisibili }}
-                    onPress={() => setGruppiVisibili(!gruppiVisibili)}
+                    onPress={() => {
+                      setFiltroGruppi('');
+                      setGruppiVisibili(true);
+                    }}
                     style={styles.changeGroupButton}
                   >
                     <Text style={styles.changeGroupText}>Cambia gruppo</Text>
@@ -738,38 +754,82 @@ export default function AgendaScreen() {
         {errore ? <Text style={styles.error}>{errore}</Text> : null}
         {messaggio ? <Text style={styles.success}>{messaggio}</Text> : null}
 
-        {gruppiVisibili && (
-          <View style={styles.groupSelector}>
-            {gruppi.map((gruppo) => (
-              <Pressable
-                key={gruppo.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected: gruppo.id === gruppoAttivoId }}
-                onPress={() => selezionaGruppoAgenda(gruppo)}
-                style={[styles.groupSelectorOption, gruppo.id === gruppoAttivoId && styles.groupSelectorOptionSelected]}
-              >
-                <View style={styles.groupSelectorIcon}>
-                  {getGroupIconUri(gruppo.icona) ? (
-                    <Image
-                      source={{ uri: getGroupIconUri(gruppo.icona)! }}
-                      style={styles.groupIconImage}
-                      resizeMode="cover"
-                    />
-                  ) : (
-                    <Text style={styles.groupIconText}>?</Text>
-                  )}
-                </View>
-                <Text style={styles.groupSelectorName}>{gruppo.titolo}</Text>
-                {gruppo.id_ruolo === 1 ? <Text style={styles.groupSelectorRole}>Amministratore</Text> : null}
-              </Pressable>
-            ))}
-            {puoGestireGruppi && (
-              <Pressable accessibilityRole="button" onPress={() => router.push('/gruppi')} style={styles.manageGroupsButton}>
-                <Text style={styles.manageGroupsText}>Gestisci gruppi</Text>
-              </Pressable>
-            )}
+        <Modal
+          visible={gruppiVisibili}
+          animationType="fade"
+          transparent
+          onRequestClose={() => setGruppiVisibili(false)}
+        >
+          <View style={styles.groupPickerOverlay}>
+            <View style={styles.groupPickerModal}>
+              <View style={styles.groupPickerHeading}>
+                <Text style={styles.groupPickerTitle}>Seleziona gruppo</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Chiudi selezione gruppi"
+                  onPress={() => setGruppiVisibili(false)}
+                  hitSlop={8}
+                >
+                  <Text style={styles.groupPickerClose}>×</Text>
+                </Pressable>
+              </View>
+              {isAdminSistema ? (
+                <Text style={styles.groupPickerHelper}>Puoi consultare l’agenda di ogni gruppo.</Text>
+              ) : null}
+              <TextInput
+                style={styles.groupSearchInput}
+                value={filtroGruppi}
+                onChangeText={setFiltroGruppi}
+                placeholder="Cerca un gruppo"
+                placeholderTextColor="#64748b"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <ScrollView keyboardShouldPersistTaps="handled" style={styles.groupPickerList}>
+                {gruppiFiltrati.map((gruppo) => (
+                  <Pressable
+                    key={gruppo.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: gruppo.id === gruppoAttivoId }}
+                    onPress={() => selezionaGruppoAgenda(gruppo)}
+                    style={[styles.groupSelectorOption, gruppo.id === gruppoAttivoId && styles.groupSelectorOptionSelected]}
+                  >
+                    <View style={styles.groupSelectorIcon}>
+                      {getGroupIconUri(gruppo.icona) ? (
+                        <Image
+                          source={{ uri: getGroupIconUri(gruppo.icona)! }}
+                          style={styles.groupIconImage}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <Text style={styles.groupIconText}>?</Text>
+                      )}
+                    </View>
+                    <Text style={styles.groupSelectorName}>{gruppo.titolo}</Text>
+                    {gruppo.ruolo_nome === 'gestore_gruppi' ? (
+                      <Text style={styles.groupSelectorRole}>Gestore gruppi</Text>
+                    ) : gruppo.id_ruolo === 1 ? (
+                      <Text style={styles.groupSelectorRole}>Gestore gruppi</Text>
+                    ) : null}
+                  </Pressable>
+                ))}
+                {!gruppiFiltrati.length ? <Text style={styles.groupPickerEmpty}>Nessun gruppo trovato.</Text> : null}
+              </ScrollView>
+              {puoGestireGruppi && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setGruppiVisibili(false);
+                    router.push('/gruppi');
+                  }}
+                  style={styles.manageGroupsButton}
+                >
+                  <Text style={styles.manageGroupsText}>Gestisci gruppi</Text>
+                </Pressable>
+              )}
+            </View>
           </View>
-        )}
+        </Modal>
         {puoGestireAgenda && (
           <View style={styles.headerActionRow}>
             <Pressable accessibilityRole="button" onPress={apriNuovo} style={styles.primaryButton}>
@@ -877,9 +937,7 @@ export default function AgendaScreen() {
                         <Text style={styles.inviteeButtonText}>
                           {invitatiVisibili.includes(impegno.id)
                             ? 'Nascondi utenti'
-                            : impegno.visibile_a_tutti
-                              ? 'Mostra utenti del gruppo'
-                              : 'Mostra utenti invitati'}
+                            : 'Mostra utenti del gruppo'}
                         </Text>
                       </Pressable>
                       {invitatiVisibili.includes(impegno.id) && (
@@ -1088,7 +1146,15 @@ const styles = StyleSheet.create({
   disabledButton: { opacity: 0.55 },
   error: { marginTop: 12, padding: 10, borderRadius: 6, backgroundColor: '#fee2e2', color: '#b91c1c' },
   success: { marginTop: 12, padding: 10, borderRadius: 6, backgroundColor: '#dcfce7', color: '#166534' },
-  groupSelector: { gap: 6, marginTop: 14, padding: 10, borderRadius: 8, backgroundColor: '#f8fafc' },
+  groupPickerOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: 'rgba(15, 23, 42, 0.5)' },
+  groupPickerModal: { width: '100%', maxWidth: 480, maxHeight: '85%', padding: 20, borderRadius: 12, backgroundColor: '#fff' },
+  groupPickerHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  groupPickerTitle: { color: '#0f172a', fontSize: 20, fontWeight: '700' },
+  groupPickerClose: { color: '#475569', fontSize: 28, lineHeight: 32 },
+  groupPickerHelper: { marginBottom: 10, color: '#64748b', fontSize: 13 },
+  groupSearchInput: { minHeight: 44, marginBottom: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, color: '#0f172a', fontSize: 15 },
+  groupPickerList: { flexShrink: 1 },
+  groupPickerEmpty: { paddingVertical: 16, color: '#64748b', textAlign: 'center' },
   groupSelectorOption: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, borderRadius: 6 },
   groupSelectorOptionSelected: { backgroundColor: '#dbeafe' },
   groupSelectorIcon: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderRadius: 6 },

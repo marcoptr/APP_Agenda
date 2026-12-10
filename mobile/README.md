@@ -41,13 +41,14 @@ privilegi amministrativi e i ruoli assegnati non si possono eliminare.
 
 Gli amministratori di sistema e gli utenti con ruolo globale **Gestore gruppi** possono creare
 i gruppi; l'identificativo numerico univoco viene assegnato automaticamente dal database.
-Il creatore diventa il primo amministratore del gruppo. Gli amministratori di gruppo possono
-modificare i dati del gruppo e creare, modificare ed eliminare gli impegni. Solo gli amministratori
-del gruppo possono aggiungere un nuovo account al proprio gruppo dopo aver verificato l'e-mail;
-il nuovo utente deve confermare l'invito. Gli account esistenti non attivi devono essere gestiti
-da un amministratore dell'APP, che può associare utenti ai gruppi, gestirne i ruoli e modificare
-o eliminare account. I ruoli del gruppo sono separati dai ruoli globali dell'account: un utente con ruolo
-globale **Utente** può quindi essere amministratore di un gruppo, senza ottenere privilegi di
+Il creatore con ruolo globale **Gestore gruppi** diventa il primo gestore del gruppo. I gestori
+del gruppo possono modificare i dati del gruppo e creare, modificare ed eliminare gli impegni.
+I gestori possono aggiungere al proprio gruppo account attivi già esistenti, anche se appartengono
+ad altri gruppi, rimuovere membri e invitare nuovi account. I nuovi utenti devono confermare
+l'invito. Gli account disattivati devono essere riattivati dall'amministratore dell'APP prima
+dell'associazione; solo l'amministratore dell'APP può gestire i ruoli e modificare o eliminare
+account. I ruoli del gruppo sono separati dai ruoli globali dell'account: il ruolo
+**Gestore gruppi** nel gruppo consente la gestione di quel gruppo, senza attribuire privilegi di
 amministrazione dell'APP.
 
 Ogni utente seleziona un gruppo attivo; l'Agenda mostra solo gli impegni di quel gruppo. Anche

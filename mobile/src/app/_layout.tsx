@@ -35,13 +35,14 @@ function RootNavigator() {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Impossibile verificare i permessi');
         if (!Array.isArray(data)) throw new Error('Risposta non valida durante la verifica dei permessi');
-        return data as { id_ruolo: number | null }[];
+        return data as { id_ruolo: number | null; ruolo_nome: string | null }[];
       })
       .then((gruppi) => {
         if (mounted) {
           setVerificaGruppi({
             token,
-            isAdmin: gruppi.some((gruppo) => Number(gruppo.id_ruolo) === 1),
+            isAdmin: gruppi.some((gruppo) =>
+              Number(gruppo.id_ruolo) === 1 || gruppo.ruolo_nome === 'gestore_gruppi'),
           });
         }
       })

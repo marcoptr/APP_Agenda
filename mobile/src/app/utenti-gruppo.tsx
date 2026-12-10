@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -19,6 +19,7 @@ interface Gruppo {
   id: number;
   titolo: string;
   id_ruolo: number | null;
+  ruolo_nome: string | null;
 }
 
 interface Membro {
@@ -27,6 +28,16 @@ interface Membro {
   nome: string;
   cognome: string;
   stato: 'attivo' | 'disattivo' | 'in_attesa' | 'rifiutato';
+  ruolo_nome: string;
+  ruolo_descrizione: string;
+}
+
+interface UtenteDisponibile {
+  id: number;
+  username: string;
+  email: string;
+  nome: string;
+  cognome: string;
 }
 
 interface VerificaEmail {
@@ -34,6 +45,7 @@ interface VerificaEmail {
   attivo?: boolean;
   stato?: string;
   gia_membro?: boolean;
+  amministratore_sistema?: boolean;
   id?: number;
   nome?: string;
   cognome?: string;
@@ -62,6 +74,8 @@ export default function UtentiGruppoScreen() {
   const [gruppi, setGruppi] = useState<Gruppo[]>([]);
   const [gruppoId, setGruppoId] = useState<number | null>(null);
   const [membri, setMembri] = useState<Membro[]>([]);
+  const [utentiDisponibili, setUtentiDisponibili] = useState<UtenteDisponibile[]>([]);
+  const [filtroUtenti, setFiltroUtenti] = useState('');
   const [nuovoUtente, setNuovoUtente] = useState(utenteVuoto);
   const [formVisibile, setFormVisibile] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -92,11 +106,18 @@ export default function UtentiGruppoScreen() {
 
   const caricaMembri = useCallback(async (idGruppo: number) => {
     setLoadingMembri(true);
+    setMembri([]);
+    setUtentiDisponibili([]);
     try {
-      const elenco = await richiesta(
-        `${API_BASE_URL}/api/gruppi.php?azione=membri&id_gruppo=${idGruppo}`,
-      ) as Membro[];
-      setMembri(elenco);
+      const [elencoMembri, elencoDisponibili] = await Promise.all([
+        richiesta(`${API_BASE_URL}/api/gruppi.php?azione=membri&id_gruppo=${idGruppo}`),
+        richiesta(`${API_BASE_URL}/api/gruppi.php?azione=utenti_disponibili&id_gruppo=${idGruppo}`),
+      ]);
+      setMembri(elencoMembri as Membro[]);
+      setUtentiDisponibili((elencoDisponibili as UtenteDisponibile[]).map((utente) => ({
+        ...utente,
+        id: Number(utente.id),
+      })));
     } catch (error) {
       mostraErrore(error instanceof Error ? error.message : 'Impossibile caricare gli utenti del gruppo');
     } finally {
@@ -104,13 +125,22 @@ export default function UtentiGruppoScreen() {
     }
   }, [mostraErrore, richiesta]);
 
+  const utentiDisponibiliFiltrati = useMemo(() => {
+    const filtro = filtroUtenti.trim().toLocaleLowerCase();
+    if (!filtro) return utentiDisponibili;
+    return utentiDisponibili.filter((utente) =>
+      `${utente.nome} ${utente.cognome} ${utente.username} ${utente.email}`
+        .toLocaleLowerCase()
+        .includes(filtro));
+  }, [filtroUtenti, utentiDisponibili]);
+
   useEffect(() => {
     let mounted = true;
     richiesta(`${API_BASE_URL}/api/gruppi.php`)
       .then((elenco: Gruppo[]) => {
         if (!mounted) return;
         const gruppiAmministrati = elenco
-          .filter((gruppo) => Number(gruppo.id_ruolo) === 1)
+          .filter((gruppo) => Number(gruppo.id_ruolo) === 1 || gruppo.ruolo_nome === 'gestore_gruppi')
           .map((gruppo) => ({ ...gruppo, id: Number(gruppo.id) }));
         const primoGruppo = gruppiAmministrati[0];
         setGruppi(gruppiAmministrati);
@@ -155,6 +185,10 @@ export default function UtentiGruppoScreen() {
 
       if (verifica.trovato) {
         const nominativo = `${verifica.nome ?? ''} ${verifica.cognome ?? ''}`.trim();
+        if (verifica.amministratore_sistema) {
+          mostraErrore('Gli amministratori di sistema non possono essere aggiunti ai gruppi.');
+          return;
+        }
         if (verifica.gia_membro) {
           mostraErrore(`${nominativo} fa già parte di questo gruppo.`);
           return;
@@ -206,6 +240,61 @@ export default function UtentiGruppoScreen() {
     }
   };
 
+  const aggiungiUtenteEsistente = async (utente: UtenteDisponibile) => {
+    if (gruppoId === null) return;
+    setErrore('');
+    setMessaggio('');
+    setSaving(true);
+    try {
+      await richiesta(`${API_BASE_URL}/api/gruppi.php`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          azione: 'membro',
+          id_gruppo: gruppoId,
+          id_utente: utente.id,
+        }),
+      });
+      setMessaggio(`${utente.nome} ${utente.cognome} è stato aggiunto al gruppo.`);
+      await caricaMembri(gruppoId);
+    } catch (error) {
+      mostraErrore(error instanceof Error ? error.message : 'Impossibile aggiungere l’utente');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const rimuoviUtente = async (membro: Membro) => {
+    if (gruppoId === null) return;
+    const nominativo = `${membro.nome} ${membro.cognome}`;
+    const messaggioConferma = `Rimuovere ${nominativo} da questo gruppo?`;
+    const confermato = Platform.OS === 'web'
+      ? window.confirm(messaggioConferma)
+      : await new Promise<boolean>((resolve) => {
+        Alert.alert('Rimuovi utente', messaggioConferma, [
+          { text: 'Annulla', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Rimuovi', style: 'destructive', onPress: () => resolve(true) },
+        ], { cancelable: true, onDismiss: () => resolve(false) });
+      });
+    if (!confermato) return;
+
+    setErrore('');
+    setMessaggio('');
+    setSaving(true);
+    try {
+      await richiesta(
+        `${API_BASE_URL}/api/gruppi.php?id_gruppo=${gruppoId}&id_utente=${membro.id}`,
+        { method: 'DELETE' },
+      );
+      setMessaggio(`${nominativo} è stato rimosso dal gruppo.`);
+      await caricaMembri(gruppoId);
+    } catch (error) {
+      mostraErrore(error instanceof Error ? error.message : 'Impossibile rimuovere l’utente');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const rinviaConferma = async (membro: Membro) => {
     if (gruppoId === null) return;
     setErrore('');
@@ -243,13 +332,13 @@ export default function UtentiGruppoScreen() {
       <View style={styles.card}>
         <Text style={styles.title}>Utenti dei gruppi</Text>
         <Text style={styles.description}>
-          Puoi vedere e aggiungere utenti solo nei gruppi di cui sei amministratore.
+          Puoi visualizzare, aggiungere e rimuovere utenti nei gruppi di cui sei gestore.
         </Text>
 
         {loading ? <ActivityIndicator size="large" color="#2563eb" /> : null}
         {!loading && gruppi.length === 0 ? (
           <Text style={styles.empty}>
-            Non risulti amministratore di alcun gruppo.
+            Non risulti gestore di alcun gruppo.
           </Text>
         ) : null}
 
@@ -265,6 +354,7 @@ export default function UtentiGruppoScreen() {
                   onPress={() => {
                     setErrore('');
                     setMessaggio('');
+                    setFiltroUtenti('');
                     setGruppoId(gruppo.id);
                     void caricaMembri(gruppo.id);
                   }}
@@ -284,6 +374,41 @@ export default function UtentiGruppoScreen() {
 
         {gruppoId !== null && (
           <>
+            <Text style={styles.sectionTitle}>Aggiungi un account esistente</Text>
+            <TextInput
+              accessibilityLabel="Cerca account da aggiungere"
+              style={styles.input}
+              value={filtroUtenti}
+              onChangeText={setFiltroUtenti}
+              placeholder="Cerca per nome, username o e-mail"
+              placeholderTextColor="#64748b"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <ScrollView style={styles.availableUserList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+              {loadingMembri ? (
+                <ActivityIndicator size="small" color="#2563eb" style={styles.loader} />
+              ) : utentiDisponibiliFiltrati.length > 0 ? (
+                utentiDisponibiliFiltrati.map((utente) => (
+                  <Pressable
+                    key={utente.id}
+                    accessibilityRole="button"
+                    disabled={saving || loadingMembri}
+                    onPress={() => void aggiungiUtenteEsistente(utente)}
+                    style={styles.availableUser}
+                  >
+                    <View style={styles.availableUserInfo}>
+                      <Text style={styles.memberName}>{utente.nome} {utente.cognome}</Text>
+                      <Text style={styles.memberEmail}>{utente.username} · {utente.email}</Text>
+                    </View>
+                    <Text style={styles.addButtonText}>{saving ? '…' : 'Aggiungi'}</Text>
+                  </Pressable>
+                ))
+              ) : (
+                <Text style={styles.empty}>Nessun account disponibile da aggiungere.</Text>
+              )}
+            </ScrollView>
+
             <Pressable
               accessibilityRole="button"
               disabled={saving}
@@ -347,9 +472,26 @@ export default function UtentiGruppoScreen() {
             ) : membri.length > 0 ? (
               membri.map((membro) => (
                 <View key={membro.id} style={styles.member}>
-                  <Text style={styles.memberName}>{membro.nome} {membro.cognome}</Text>
-                  <Text style={styles.memberEmail}>{membro.email}</Text>
-                  <Text style={styles.memberStatus}>Stato: {membro.stato.replace('_', ' ')}</Text>
+                  <View style={styles.memberHeader}>
+                    <View style={styles.memberInfo}>
+                      <View style={styles.memberTitleRow}>
+                        <Text style={styles.memberName}>{membro.nome} {membro.cognome}</Text>
+                        {membro.ruolo_nome === 'gestore_gruppi' && (
+                          <Text style={styles.roleBadge}>{membro.ruolo_descrizione}</Text>
+                        )}
+                      </View>
+                      <Text style={styles.memberEmail}>{membro.email}</Text>
+                      <Text style={styles.memberStatus}>Stato: {membro.stato.replace('_', ' ')}</Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={saving}
+                      onPress={() => void rimuoviUtente(membro)}
+                      style={[styles.removeButton, saving && styles.disabledButton]}
+                    >
+                      <Text style={styles.removeButtonText}>Rimuovi</Text>
+                    </Pressable>
+                  </View>
                   {(membro.stato === 'in_attesa' || membro.stato === 'rifiutato') && (
                     <Pressable
                       accessibilityRole="button"
@@ -398,10 +540,20 @@ const styles = StyleSheet.create({
   helper: { marginBottom: 6, color: '#64748b', fontSize: 13, lineHeight: 19 },
   input: { minHeight: 44, marginBottom: 4, paddingHorizontal: 12, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, backgroundColor: '#fff', color: '#0f172a', fontSize: 15 },
   sectionTitle: { marginTop: 6, marginBottom: 10, color: '#0f172a', fontSize: 18, fontWeight: '700' },
+  availableUserList: { maxHeight: 280, marginBottom: 14, borderRadius: 8, backgroundColor: '#f8fafc' },
+  availableUser: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
+  availableUserInfo: { flex: 1 },
+  addButtonText: { color: '#2563eb', fontSize: 13, fontWeight: '700' },
   member: { marginBottom: 8, padding: 14, borderRadius: 8, backgroundColor: '#f8fafc' },
+  memberHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  memberInfo: { flex: 1 },
+  memberTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   memberName: { color: '#0f172a', fontSize: 15, fontWeight: '700' },
+  roleBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12, backgroundColor: '#dbeafe', color: '#1d4ed8', fontSize: 11, fontWeight: '700' },
   memberEmail: { marginTop: 4, color: '#64748b', fontSize: 14 },
   memberStatus: { marginTop: 6, color: '#475569', fontSize: 13, textTransform: 'capitalize' },
+  removeButton: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 6, backgroundColor: '#fee2e2' },
+  removeButtonText: { color: '#b91c1c', fontSize: 13, fontWeight: '700' },
   resendButton: { alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6, backgroundColor: '#7c3aed' },
   resendButtonText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   empty: { marginTop: 8, color: '#64748b', fontSize: 14 },

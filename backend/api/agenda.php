@@ -10,24 +10,49 @@ $method = $_SERVER['REQUEST_METHOD'];
 $input = json_decode(file_get_contents('php://input'), true);
 $input = is_array($input) ? $input : [];
 
-function verificaAccessoAgendaGruppo(PDO $pdo, int $idUtente, int $idGruppo, bool $richiedeAdmin = false): int
+function verificaAccessoAgendaGruppo(
+    PDO $pdo,
+    int $idUtente,
+    int $idGruppo,
+    bool $richiedeAdmin = false,
+    bool $isAdminSistema = false
+): int
 {
+    if ($isAdminSistema) {
+        $stmtGruppo = $pdo->prepare('SELECT 1 FROM gruppi WHERE id = :gruppo');
+        $stmtGruppo->execute([':gruppo' => $idGruppo]);
+        if (!$stmtGruppo->fetchColumn()) {
+            http_response_code(404);
+            echo json_encode(['error' => 'Gruppo non trovato']);
+            exit;
+        }
+        if ($richiedeAdmin) {
+            http_response_code(403);
+            echo json_encode(['error' => 'L’amministratore di sistema può consultare le agende ma non modificarle']);
+            exit;
+        }
+        return 0;
+    }
+
     $stmt = $pdo->prepare(
-        'SELECT id_ruolo FROM gruppi_utenti WHERE id_gruppo = :gruppo AND id_utente = :utente'
+        'SELECT gu.id_ruolo, r.nome AS ruolo_nome
+         FROM gruppi_utenti gu
+         JOIN ruoli r ON r.id = gu.id_ruolo
+         WHERE gu.id_gruppo = :gruppo AND gu.id_utente = :utente'
     );
     $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtente]);
-    $idRuolo = $stmt->fetchColumn();
-    if ($idRuolo === false) {
+    $ruolo = $stmt->fetch();
+    if (!$ruolo) {
         http_response_code(403);
         echo json_encode(['error' => 'Non fai parte di questo gruppo']);
         exit;
     }
-    if ($richiedeAdmin && (int)$idRuolo !== 1) {
+    if ($richiedeAdmin && (int)$ruolo['id_ruolo'] !== 1 && $ruolo['ruolo_nome'] !== 'gestore_gruppi') {
         http_response_code(403);
-        echo json_encode(['error' => 'Solo gli amministratori del gruppo possono gestire gli impegni']);
+        echo json_encode(['error' => 'Solo i gestori del gruppo possono gestire gli impegni']);
         exit;
     }
-    return (int)$idRuolo;
+    return (int)$ruolo['id_ruolo'];
 }
 
 function gruppoAgendaValido(mixed $value): int
@@ -39,6 +64,13 @@ function gruppoAgendaValido(mixed $value): int
         exit;
     }
     return $idGruppo;
+}
+
+function ruoloGestisceAgenda(PDO $pdo, int $idRuolo): bool
+{
+    $stmt = $pdo->prepare("SELECT 1 FROM ruoli WHERE id = :ruolo AND (id = 1 OR nome = 'gestore_gruppi')");
+    $stmt->execute([':ruolo' => $idRuolo]);
+    return (bool)$stmt->fetchColumn();
 }
 
 $stmtUtente = $pdo->prepare(
@@ -292,14 +324,16 @@ function accodaDeltaNotificheImpegno(
 switch ($method) {
     case 'GET':
         $idGruppo = gruppoAgendaValido($_GET['id_gruppo'] ?? null);
-        $idRuoloGruppo = verificaAccessoAgendaGruppo($pdo, $idUtente, $idGruppo);
+        $idRuoloGruppo = verificaAccessoAgendaGruppo($pdo, $idUtente, $idGruppo, false, $isAdminSistema);
 
         if (($_GET['azione'] ?? '') === 'utenti') {
             $stmt = $pdo->prepare(
                 "SELECT u.id, u.nome, u.cognome, u.username
                  FROM utenti u
                  JOIN gruppi_utenti gu ON gu.id_utente = u.id AND gu.id_gruppo = :gruppo
-                 WHERE u.attivo = 1 AND u.stato = 'attivo' AND u.id <> :id ORDER BY u.nome, u.cognome"
+                 WHERE u.attivo = 1 AND u.stato = 'attivo'
+                   AND u.id <> :id AND u.id_ruolo <> 1
+                 ORDER BY u.nome, u.cognome"
             );
             $stmt->execute([':id' => $idUtente, ':gruppo' => $idGruppo]);
             echo json_encode($stmt->fetchAll());
@@ -366,7 +400,7 @@ switch ($method) {
         }
         unset($impegno);
 
-        if (($isAdminSistema || $idRuoloGruppo === 1) && $impegni !== []) {
+        if (($isAdminSistema || ruoloGestisceAgenda($pdo, $idRuoloGruppo)) && $impegni !== []) {
             $placeholderImpegni = [];
             $parametriImpegni = [];
             foreach ($impegni as $indice => $impegno) {
@@ -388,6 +422,7 @@ switch ($method) {
                      ))
                  )
                  WHERE e.id IN (" . implode(', ', $placeholderImpegni) . ")
+                   AND u.id_ruolo <> 1
                  ORDER BY u.nome, u.cognome"
             );
             $stmtInvitati->execute($parametriImpegni);
@@ -416,7 +451,7 @@ switch ($method) {
 
     case 'POST':
         $idGruppo = gruppoAgendaValido($input['id_gruppo'] ?? null);
-        verificaAccessoAgendaGruppo($pdo, $idUtente, $idGruppo, true);
+        verificaAccessoAgendaGruppo($pdo, $idUtente, $idGruppo, true, $isAdminSistema);
         $impegno = preparaImpegno($input, $idUtente, $idGruppo, $pdo);
         $pdo->beginTransaction();
         try {
@@ -474,7 +509,7 @@ switch ($method) {
 
     case 'PUT':
         $idGruppo = gruppoAgendaValido($input['id_gruppo'] ?? null);
-        verificaAccessoAgendaGruppo($pdo, $idUtente, $idGruppo, true);
+        verificaAccessoAgendaGruppo($pdo, $idUtente, $idGruppo, true, $isAdminSistema);
         $idImpegno = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if (!$idImpegno) {
             http_response_code(400);
@@ -559,7 +594,7 @@ switch ($method) {
 
     case 'DELETE':
         $idGruppo = gruppoAgendaValido($_GET['id_gruppo'] ?? $input['id_gruppo'] ?? null);
-        verificaAccessoAgendaGruppo($pdo, $idUtente, $idGruppo, true);
+        verificaAccessoAgendaGruppo($pdo, $idUtente, $idGruppo, true, $isAdminSistema);
         $idImpegno = filter_var($_GET['id'] ?? $input['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if (!$idImpegno) {
             http_response_code(400);

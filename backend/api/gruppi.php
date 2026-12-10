@@ -53,12 +53,35 @@ function verificaAmministratoreGruppo(PDO $pdo, int $idUtente, int $idGruppo, bo
         return;
     }
     $stmt = $pdo->prepare(
-        'SELECT 1 FROM gruppi_utenti WHERE id_gruppo = :gruppo AND id_utente = :utente AND id_ruolo = 1'
+        "SELECT 1
+         FROM gruppi_utenti gu
+         JOIN ruoli r ON r.id = gu.id_ruolo
+         WHERE gu.id_gruppo = :gruppo AND gu.id_utente = :utente
+           AND (r.id = 1 OR r.nome = 'gestore_gruppi')"
     );
     $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtente]);
     if (!$stmt->fetchColumn()) {
-        erroreGruppi(403, 'Operazione riservata agli amministratori del gruppo');
+        erroreGruppi(403, 'Operazione riservata ai gestori del gruppo');
     }
+}
+
+function ruoloGestisceGruppo(PDO $pdo, int $idRuolo): bool
+{
+    $stmt = $pdo->prepare("SELECT 1 FROM ruoli WHERE id = :ruolo AND (id = 1 OR nome = 'gestore_gruppi')");
+    $stmt->execute([':ruolo' => $idRuolo]);
+    return (bool)$stmt->fetchColumn();
+}
+
+function contaGestoriGruppo(PDO $pdo, int $idGruppo): int
+{
+    $stmt = $pdo->prepare(
+        "SELECT COUNT(*)
+         FROM gruppi_utenti gu
+         JOIN ruoli r ON r.id = gu.id_ruolo
+         WHERE gu.id_gruppo = :gruppo AND (r.id = 1 OR r.nome = 'gestore_gruppi')"
+    );
+    $stmt->execute([':gruppo' => $idGruppo]);
+    return (int)$stmt->fetchColumn();
 }
 
 function validaDatiGruppo(array $input): array
@@ -169,7 +192,7 @@ switch ($method) {
     case 'GET':
         if ($azione === 'ruoli') {
             verificaAmministratoreApp($isAdminSistema);
-            $stmt = $pdo->query('SELECT id, nome, descrizione FROM ruoli ORDER BY id');
+            $stmt = $pdo->query('SELECT id, nome, descrizione FROM ruoli WHERE id <> 1 ORDER BY id');
             echo json_encode($stmt->fetchAll());
             break;
         }
@@ -183,7 +206,7 @@ switch ($method) {
             }
 
             $stmt = $pdo->prepare("
-                SELECT u.id, u.nome, u.cognome, u.attivo, u.stato,
+                SELECT u.id, u.id_ruolo, u.nome, u.cognome, u.attivo, u.stato,
                        EXISTS (
                            SELECT 1 FROM gruppi_utenti gu
                            WHERE gu.id_gruppo = :gruppo AND gu.id_utente = u.id
@@ -204,10 +227,15 @@ switch ($method) {
                 'attivo' => (bool)$utente['attivo'],
                 'stato' => $utente['stato'],
                 'gia_membro' => (bool)$utente['gia_membro'],
+                'amministratore_sistema' => (int)$utente['id_ruolo'] === 1,
                 'nome' => $utente['nome'],
                 'cognome' => $utente['cognome'],
             ];
-            if ((bool)$utente['attivo'] && !(bool)$utente['gia_membro']) {
+            if (
+                (bool)$utente['attivo']
+                && !(bool)$utente['gia_membro']
+                && (int)$utente['id_ruolo'] !== 1
+            ) {
                 $risultato['id'] = (int)$utente['id'];
             }
             echo json_encode($risultato);
@@ -222,28 +250,31 @@ switch ($method) {
                 if ($isAdminSistema) {
                     $stmt = $pdo->prepare("
                         SELECT u.id, u.username, u.email, u.nome, u.cognome, u.stato, gu.id_ruolo,
-                               r.nome AS ruolo_nome, r.descrizione AS ruolo_descrizione
+                               r.nome AS ruolo_nome, r.descrizione AS ruolo_descrizione,
+                               rg.descrizione AS ruolo_globale_descrizione
                         FROM gruppi_utenti gu
                         JOIN utenti u ON u.id = gu.id_utente
                         JOIN ruoli r ON r.id = gu.id_ruolo
-                        WHERE gu.id_gruppo = :gruppo
+                        JOIN ruoli rg ON rg.id = u.id_ruolo
+                        WHERE gu.id_gruppo = :gruppo AND u.id_ruolo <> 1
                         ORDER BY gu.id_ruolo ASC, u.nome, u.cognome
                     ");
                 } else {
                     $stmt = $pdo->prepare("
-                        SELECT u.id, u.email, u.nome, u.cognome, u.stato
+                        SELECT u.id, u.email, u.nome, u.cognome, u.stato,
+                               r.nome AS ruolo_nome, r.descrizione AS ruolo_descrizione
                         FROM gruppi_utenti gu
                         JOIN utenti u ON u.id = gu.id_utente
-                        WHERE gu.id_gruppo = :gruppo
+                        JOIN ruoli r ON r.id = gu.id_ruolo
+                        WHERE gu.id_gruppo = :gruppo AND u.id_ruolo <> 1
                         ORDER BY u.nome, u.cognome
                     ");
                 }
             } else {
-                verificaAmministratoreApp($isAdminSistema);
                 $stmt = $pdo->prepare("
-                    SELECT u.id, u.username, u.nome, u.cognome
+                    SELECT u.id, u.username, u.email, u.nome, u.cognome
                     FROM utenti u
-                    WHERE u.attivo = 1 AND u.stato = 'attivo'
+                    WHERE u.attivo = 1 AND u.stato = 'attivo' AND u.id_ruolo <> 1
                       AND NOT EXISTS (
                           SELECT 1 FROM gruppi_utenti gu
                           WHERE gu.id_gruppo = :gruppo AND gu.id_utente = u.id
@@ -260,13 +291,18 @@ switch ($method) {
             $idGruppo = idGruppoValido($_GET['id']);
             $stmt = $pdo->prepare("
                 SELECT g.id, g.titolo, g.descrizione, g.icona, g.link_esterno,
-                       gu.id_ruolo, r.descrizione AS ruolo_descrizione
+                       gu.id_ruolo, r.nome AS ruolo_nome, r.descrizione AS ruolo_descrizione
                 FROM gruppi g
-                LEFT JOIN gruppi_utenti gu ON gu.id_gruppo = g.id AND gu.id_utente = :utente
+                LEFT JOIN gruppi_utenti gu
+                  ON gu.id_gruppo = g.id AND gu.id_utente = :utente AND :admin_sistema = 0
                 LEFT JOIN ruoli r ON r.id = gu.id_ruolo
                 WHERE g.id = :gruppo
             ");
-            $stmt->execute([':utente' => $idUtente, ':gruppo' => $idGruppo]);
+            $stmt->execute([
+                ':utente' => $idUtente,
+                ':admin_sistema' => (int)$isAdminSistema,
+                ':gruppo' => $idGruppo,
+            ]);
             $gruppo = $stmt->fetch();
             if (!$gruppo) {
                 erroreGruppi(404, 'Gruppo non trovato');
@@ -280,9 +316,10 @@ switch ($method) {
 
         $sql = "
             SELECT g.id, g.titolo, g.descrizione, g.icona, g.link_esterno,
-                   gu.id_ruolo, r.descrizione AS ruolo_descrizione
+                   gu.id_ruolo, r.nome AS ruolo_nome, r.descrizione AS ruolo_descrizione
             FROM gruppi g
-            LEFT JOIN gruppi_utenti gu ON gu.id_gruppo = g.id AND gu.id_utente = :utente
+            LEFT JOIN gruppi_utenti gu
+              ON gu.id_gruppo = g.id AND gu.id_utente = :utente AND :admin_sistema = 0
             LEFT JOIN ruoli r ON r.id = gu.id_ruolo
         ";
         if (!$isAdminSistema) {
@@ -290,7 +327,10 @@ switch ($method) {
         }
         $sql .= ' ORDER BY g.titolo, g.id';
         $stmt = $pdo->prepare($sql);
-        $stmt->execute([':utente' => $idUtente]);
+        $stmt->execute([
+            ':utente' => $idUtente,
+            ':admin_sistema' => (int)$isAdminSistema,
+        ]);
         echo json_encode($stmt->fetchAll());
         break;
 
@@ -330,10 +370,16 @@ switch ($method) {
                         ':link' => $gruppo['link_esterno'],
                     ]);
                     $idGruppo = (int)$pdo->lastInsertId();
-                    $stmt = $pdo->prepare(
-                        'INSERT INTO gruppi_utenti (id_gruppo, id_utente, id_ruolo) VALUES (:gruppo, :utente, 1)'
-                    );
-                    $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtente]);
+                    if (!$isAdminSistema) {
+                        $stmt = $pdo->prepare(
+                            'INSERT INTO gruppi_utenti (id_gruppo, id_utente, id_ruolo) VALUES (:gruppo, :utente, :ruolo)'
+                        );
+                        $stmt->execute([
+                            ':gruppo' => $idGruppo,
+                            ':utente' => $idUtente,
+                            ':ruolo' => (int)$utenteCorrente['id_ruolo'],
+                        ]);
+                    }
                 } else {
                     $stmt = $pdo->prepare(
                         'UPDATE gruppi SET titolo = :titolo, descrizione = :descrizione, icona = :icona, link_esterno = :link WHERE id = :id'
@@ -418,7 +464,7 @@ switch ($method) {
             $idRuoloGruppo = $isAdminSistema
                 ? filter_var($input['id_ruolo'] ?? 2, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
                 : 2;
-            $ruoloCheck = $pdo->prepare('SELECT id FROM ruoli WHERE id = :id');
+            $ruoloCheck = $pdo->prepare('SELECT id FROM ruoli WHERE id = :id AND id <> 1');
             $ruoloCheck->execute([':id' => $idRuoloGruppo]);
             if (!$idRuoloGruppo || !$ruoloCheck->fetchColumn()) {
                 erroreGruppi(400, 'Seleziona un ruolo di gruppo valido');
@@ -482,11 +528,15 @@ switch ($method) {
                     );
                 } else {
                     $stmtAttivo = $pdo->prepare(
-                        "SELECT id FROM utenti WHERE id = :id AND attivo = 1 AND stato = 'attivo'"
+                        "SELECT id_ruolo FROM utenti WHERE id = :id AND attivo = 1 AND stato = 'attivo'"
                     );
                     $stmtAttivo->execute([':id' => $idUtenteGruppo]);
-                    if (!$stmtAttivo->fetchColumn()) {
+                    $ruoloGlobale = $stmtAttivo->fetchColumn();
+                    if ($ruoloGlobale === false) {
                         erroreGruppi(400, 'L’utente selezionato non esiste o non è attivo');
+                    }
+                    if ((int)$ruoloGlobale === 1) {
+                        erroreGruppi(400, 'Gli amministratori di sistema non possono essere aggiunti ai gruppi');
                     }
                 }
 
@@ -544,10 +594,16 @@ switch ($method) {
                 ':link' => $gruppo['link_esterno'],
             ]);
             $idGruppo = (int)$pdo->lastInsertId();
-            $stmt = $pdo->prepare(
-                'INSERT INTO gruppi_utenti (id_gruppo, id_utente, id_ruolo) VALUES (:gruppo, :utente, 1)'
-            );
-            $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtente]);
+            if (!$isAdminSistema) {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO gruppi_utenti (id_gruppo, id_utente, id_ruolo) VALUES (:gruppo, :utente, :ruolo)'
+                );
+                $stmt->execute([
+                    ':gruppo' => $idGruppo,
+                    ':utente' => $idUtente,
+                    ':ruolo' => (int)$utenteCorrente['id_ruolo'],
+                ]);
+            }
             $pdo->commit();
             http_response_code(201);
             echo json_encode(['message' => 'Gruppo creato', 'id' => $idGruppo]);
@@ -577,7 +633,7 @@ switch ($method) {
             if ($idUtenteGruppo === false || $idRuolo === false) {
                 erroreGruppi(400, 'Utente o ruolo non valido');
             }
-            $ruoloCheck = $pdo->prepare('SELECT id FROM ruoli WHERE id = :id');
+            $ruoloCheck = $pdo->prepare('SELECT id FROM ruoli WHERE id = :id AND id <> 1');
             $ruoloCheck->execute([':id' => $idRuolo]);
             if (!$ruoloCheck->fetchColumn()) {
                 erroreGruppi(400, 'Seleziona un ruolo disponibile');
@@ -598,13 +654,13 @@ switch ($method) {
                     $pdo->rollBack();
                     erroreGruppi(404, 'Utente non presente nel gruppo');
                 }
-                if ((int)$ruoloAttuale === 1 && (int)$idRuolo !== 1) {
-                    $stmt = $pdo->prepare('SELECT COUNT(*) FROM gruppi_utenti WHERE id_gruppo = :gruppo AND id_ruolo = 1');
-                    $stmt->execute([':gruppo' => $idGruppo]);
-                    if ((int)$stmt->fetchColumn() <= 1) {
-                        $pdo->rollBack();
-                        erroreGruppi(400, 'Il gruppo deve mantenere almeno un amministratore');
-                    }
+                if (
+                    ruoloGestisceGruppo($pdo, (int)$ruoloAttuale)
+                    && !ruoloGestisceGruppo($pdo, (int)$idRuolo)
+                    && contaGestoriGruppo($pdo, $idGruppo) <= 1
+                ) {
+                    $pdo->rollBack();
+                    erroreGruppi(400, 'Il gruppo deve mantenere almeno un gestore');
                 }
                 $stmt = $pdo->prepare('UPDATE gruppi_utenti SET id_ruolo = :ruolo WHERE id_gruppo = :gruppo AND id_utente = :utente');
                 $stmt->execute([':ruolo' => $idRuolo, ':gruppo' => $idGruppo, ':utente' => $idUtenteGruppo]);
@@ -639,7 +695,6 @@ switch ($method) {
         break;
 
     case 'DELETE':
-        verificaAmministratoreApp($isAdminSistema);
         $idGruppo = idGruppoValido($_GET['id_gruppo'] ?? $input['id_gruppo'] ?? null);
         $idUtenteGruppo = filter_var(
             $_GET['id_utente'] ?? $input['id_utente'] ?? null,
@@ -665,13 +720,12 @@ switch ($method) {
                 $pdo->rollBack();
                 erroreGruppi(404, 'Utente non presente nel gruppo');
             }
-            if ((int)$ruoloRimosso === 1) {
-                $stmt = $pdo->prepare('SELECT COUNT(*) FROM gruppi_utenti WHERE id_gruppo = :gruppo AND id_ruolo = 1');
-                $stmt->execute([':gruppo' => $idGruppo]);
-                if ((int)$stmt->fetchColumn() <= 1) {
-                    $pdo->rollBack();
-                    erroreGruppi(400, 'Assegna prima un altro amministratore del gruppo');
-                }
+            if (
+                ruoloGestisceGruppo($pdo, (int)$ruoloRimosso)
+                && contaGestoriGruppo($pdo, $idGruppo) <= 1
+            ) {
+                $pdo->rollBack();
+                erroreGruppi(400, 'Assegna prima un altro gestore del gruppo');
             }
             $stmt = $pdo->prepare('DELETE FROM gruppi_utenti WHERE id_gruppo = :gruppo AND id_utente = :utente');
             $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtenteGruppo]);

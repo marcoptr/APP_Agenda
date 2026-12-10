@@ -34,6 +34,7 @@ interface Gruppo {
   icona: string | null;
   link_esterno: string | null;
   id_ruolo: number | null;
+  ruolo_nome: string | null;
   ruolo_descrizione: string | null;
 }
 
@@ -59,6 +60,17 @@ interface UtenteDisponibile {
   username: string;
   nome: string;
   cognome: string;
+}
+
+interface VerificaEmail {
+  trovato: boolean;
+  attivo?: boolean;
+  stato?: string;
+  gia_membro?: boolean;
+  amministratore_sistema?: boolean;
+  id?: number;
+  nome?: string;
+  cognome?: string;
 }
 
 interface DatiGruppo {
@@ -105,6 +117,11 @@ const utenteVuoto: DatiNuovoUtente = {
   cognome: '',
 };
 
+function descrizioneRuoloGruppo(ruolo: Pick<Ruolo, 'nome' | 'descrizione'> | null): string | null {
+  if (!ruolo) return null;
+  return ruolo.nome === 'admin' ? 'Gestore gruppi' : ruolo.descrizione;
+}
+
 export default function GruppiScreen() {
   const { token, utente, gruppoAttivoId, impostaGruppoAttivo } = useAuth();
   const router = useRouter();
@@ -131,6 +148,7 @@ export default function GruppiScreen() {
   const [erroreUtenti, setErroreUtenti] = useState('');
   const [messaggioUtenti, setMessaggioUtenti] = useState('');
   const [creazioneVisibile, setCreazioneVisibile] = useState(false);
+  const [creazioneUtenteVisibile, setCreazioneUtenteVisibile] = useState(false);
   const offsetRitaglioRef = useRef<CropOffset>({ x: 0, y: 0 });
   const pointerStartRef = useRef<PointerStart | null>(null);
 
@@ -171,7 +189,9 @@ export default function GruppiScreen() {
     () => gruppi.find((item) => item.id === gruppoSelezionatoId) ?? null,
     [gruppi, gruppoSelezionatoId],
   );
-  const puoGestireGruppo = isAdminSistema || gruppoSelezionato?.id_ruolo === 1;
+  const puoGestireGruppo = isAdminSistema
+    || gruppoSelezionato?.id_ruolo === 1
+    || gruppoSelezionato?.ruolo_nome === 'gestore_gruppi';
   const puoGestireUtenti = isAdminSistema;
 
   const richiesta = useCallback(async (url: string, init?: RequestInit) => {
@@ -197,7 +217,8 @@ export default function GruppiScreen() {
     setGruppoSelezionatoId((corrente) => {
       if (corrente && data.some((item) => Number(item.id) === corrente)) return corrente;
       const attivo = data.find((item) => Number(item.id) === gruppoAttivoId);
-      const primoGestibile = data.find((item) => isAdminSistema || Number(item.id_ruolo) === 1);
+      const primoGestibile = data.find((item) =>
+        isAdminSistema || Number(item.id_ruolo) === 1 || item.ruolo_nome === 'gestore_gruppi');
       const primoMembro = data.find((item) => item.id_ruolo !== null);
       return Number(attivo?.id ?? primoGestibile?.id ?? primoMembro?.id ?? data[0]?.id) || null;
     });
@@ -230,7 +251,8 @@ export default function GruppiScreen() {
         setGruppi(gruppiCaricati);
         setRuoli((elencoRuoli as Ruolo[]).map((item) => ({ ...item, id: Number(item.id) })));
         const selezionato = gruppiCaricati.find((item) => item.id === gruppoAttivoId)
-          ?? gruppiCaricati.find((item) => isAdminSistema || item.id_ruolo === 1)
+          ?? gruppiCaricati.find((item) =>
+            isAdminSistema || item.id_ruolo === 1 || item.ruolo_nome === 'gestore_gruppi')
           ?? gruppiCaricati.find((item) => item.id_ruolo !== null)
           ?? null;
         setGruppoSelezionatoId(selezionato?.id ?? null);
@@ -361,7 +383,9 @@ export default function GruppiScreen() {
         setCreazioneVisibile(false);
         setGruppoSelezionatoId(idSalvato);
         impostaGruppoAttivo(idSalvato);
-        mostraMessaggioGruppo('Gruppo creato. Sei stato aggiunto come amministratore.');
+        mostraMessaggioGruppo(isAdminSistema
+          ? 'Gruppo creato.'
+          : 'Gruppo creato. Sei stato aggiunto come amministratore.');
       } else {
         mostraMessaggioGruppo('Gruppo aggiornato.');
       }
@@ -403,21 +427,76 @@ export default function GruppiScreen() {
     setErroreUtenti('');
     setMessaggioUtenti('');
     try {
+      let idUtenteEsistente = idUtente;
+      if (idUtenteEsistente === undefined) {
+        const email = nuovoUtente.email.trim();
+        const verifica = await richiesta(
+          `${API_BASE_URL}/api/gruppi.php?azione=verifica_email&id_gruppo=${gruppoSelezionato.id}&email=${encodeURIComponent(email)}`,
+        ) as VerificaEmail;
+
+        if (verifica.trovato) {
+          const nominativo = `${verifica.nome ?? ''} ${verifica.cognome ?? ''}`.trim();
+          if (verifica.amministratore_sistema) {
+            mostraErroreUtenti('Gli amministratori di sistema non possono essere aggiunti ai gruppi.');
+            return;
+          }
+          if (verifica.gia_membro) {
+            mostraErroreUtenti(`${nominativo} fa già parte di questo gruppo.`);
+            return;
+          }
+          if (!verifica.attivo) {
+            mostraErroreUtenti(
+              verifica.stato === 'rifiutato'
+                ? `L’invito di ${nominativo} è scaduto. Chiedi all’amministratore di sistema di inviarlo nuovamente.`
+                : verifica.stato === 'in_attesa'
+                  ? `L’account di ${nominativo} è in attesa di conferma. Attendi la conferma prima di aggiungerlo.`
+                  : `L’account di ${nominativo} è disattivato e non può essere aggiunto.`,
+            );
+            return;
+          }
+          if (!verifica.id || !await confermaAccountEsistente(verifica.nome ?? '', verifica.cognome ?? '')) {
+            return;
+          }
+          idUtenteEsistente = verifica.id;
+        }
+      }
+
       await richiesta(`${API_BASE_URL}/api/gruppi.php`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(idUtente
-          ? { azione: 'membro', id_gruppo: gruppoSelezionato.id, id_utente: idUtente, id_ruolo: 2 }
-          : { azione: 'membro', id_gruppo: gruppoSelezionato.id, id_ruolo: 2, ...nuovoUtente }),
+        body: JSON.stringify(idUtenteEsistente
+          ? { azione: 'membro', id_gruppo: gruppoSelezionato.id, id_utente: idUtenteEsistente, id_ruolo: 2 }
+          : {
+            azione: 'membro',
+            id_gruppo: gruppoSelezionato.id,
+            id_ruolo: 2,
+            ...nuovoUtente,
+            email: nuovoUtente.email.trim(),
+          }),
       });
       setNuovoUtente(utenteVuoto);
-      mostraMessaggioUtenti(idUtente ? 'Utente aggiunto al gruppo.' : 'Account creato e aggiunto al gruppo.');
+      setCreazioneUtenteVisibile(false);
+      mostraMessaggioUtenti(idUtenteEsistente
+        ? 'Utente aggiunto al gruppo.'
+        : 'Account creato e aggiunto al gruppo.');
       await Promise.all([caricaMembri(gruppoSelezionato.id), caricaGruppi()]);
     } catch (error) {
       mostraErroreUtenti(error instanceof Error ? error.message : 'Impossibile aggiungere l’utente');
     } finally {
       setSaving(false);
     }
+  };
+
+  const confermaAccountEsistente = (nome: string, cognome: string) => {
+    const nominativo = `${nome} ${cognome}`.trim();
+    const messaggioConferma = `Nel sistema è già presente l’utente ${nominativo}. Vuoi aggiungere questo account al gruppo?`;
+    if (Platform.OS === 'web') return Promise.resolve(window.confirm(messaggioConferma));
+    return new Promise<boolean>((resolve) => {
+      Alert.alert('Utente già presente', messaggioConferma, [
+        { text: 'Annulla', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Aggiungi', onPress: () => resolve(true) },
+      ], { cancelable: true, onDismiss: () => resolve(false) });
+    });
   };
 
   const rimuoviUtente = async (idUtente: number, nominativo: string) => {
@@ -663,7 +742,13 @@ export default function GruppiScreen() {
                 </View>
                 <View style={styles.groupInfo}>
                   <Text style={styles.groupTitle}>{item.titolo}</Text>
-                  <Text style={styles.groupMeta}>ID {item.id} · {item.ruolo_descrizione ?? (isAdminSistema ? 'Amministratore di sistema' : 'Accesso non assegnato')}</Text>
+                  <Text style={styles.groupMeta}>
+                    ID {item.id} · {descrizioneRuoloGruppo(
+                      item.ruolo_nome && item.ruolo_descrizione
+                        ? { nome: item.ruolo_nome, descrizione: item.ruolo_descrizione }
+                        : null,
+                    ) ?? (isAdminSistema ? 'Amministratore di sistema' : 'Accesso non assegnato')}
+                  </Text>
                 </View>
               </Pressable>
             ))}
@@ -707,6 +792,66 @@ export default function GruppiScreen() {
                 style={[styles.primaryButton, styles.modalPrimaryButton, saving && styles.disabledButton]}
               >
                 {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryButtonText}>Crea gruppo</Text>}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={creazioneUtenteVisibile && isAdminSistema && Boolean(gruppoSelezionato)}
+        animationType="slide"
+        transparent
+        onRequestClose={() => {
+          if (!saving) setCreazioneUtenteVisibile(false);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Crea utente per il gruppo</Text>
+            <Text style={styles.helper}>
+              Se l’e-mail appartiene già a un account attivo, potrai confermare di aggiungerlo al gruppo.
+            </Text>
+            <ScrollView style={styles.modalScroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+              <View style={styles.form}>
+                {([
+                  ['nome', 'Nome'],
+                  ['cognome', 'Cognome'],
+                  ['username', 'Username'],
+                  ['email', 'E-mail'],
+                  ['password', 'Password (minimo 8 caratteri)'],
+                ] as const).map(([field, label]) => (
+                  <View key={field}>
+                    <Text style={styles.label}>{label}</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={nuovoUtente[field]}
+                      onChangeText={(value) => setNuovoUtente((corrente) => ({ ...corrente, [field]: value }))}
+                      secureTextEntry={field === 'password'}
+                      keyboardType={field === 'email' ? 'email-address' : 'default'}
+                      autoCapitalize={field === 'email' || field === 'username' ? 'none' : 'words'}
+                    />
+                  </View>
+                ))}
+                {erroreUtenti ? <Text style={styles.error}>{erroreUtenti}</Text> : null}
+              </View>
+            </ScrollView>
+            <View style={styles.modalActions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={saving}
+                onPress={() => setCreazioneUtenteVisibile(false)}
+                style={styles.cancelButton}
+              >
+                <Text style={styles.cancelButtonText}>Annulla</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={saving}
+                onPress={() => void aggiungiUtente()}
+                style={[styles.primaryButton, styles.modalPrimaryButton, saving && styles.disabledButton]}
+              >
+                {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryButtonText}>Verifica e aggiungi</Text>}
               </Pressable>
             </View>
           </View>
@@ -768,7 +913,7 @@ export default function GruppiScreen() {
                           style={[styles.roleButton, membro.id_ruolo === ruolo.id && styles.roleButtonSelected]}
                         >
                           <Text style={[styles.roleText, membro.id_ruolo === ruolo.id && styles.roleTextSelected]}>
-                            {ruolo.descrizione}
+                            {descrizioneRuoloGruppo(ruolo)}
                           </Text>
                         </Pressable>
                       ))}
@@ -796,37 +941,19 @@ export default function GruppiScreen() {
                   </View>
                 )}
 
-                <View style={styles.addUsers}>
-                  <Text style={styles.sectionTitle}>Crea account e aggiungilo</Text>
-                  <Text style={styles.helper}>Il nuovo account avrà il ruolo globale «Utente» e il ruolo «Utente» nel gruppo.</Text>
-                  {([
-                    ['nome', 'Nome'],
-                    ['cognome', 'Cognome'],
-                    ['username', 'Username'],
-                    ['email', 'Email'],
-                    ['password', 'Password (minimo 8 caratteri)'],
-                  ] as const).map(([field, label]) => (
-                    <View key={field}>
-                      <Text style={styles.label}>{label}</Text>
-                      <TextInput
-                        style={styles.input}
-                        value={nuovoUtente[field]}
-                        onChangeText={(value) => setNuovoUtente((corrente) => ({ ...corrente, [field]: value }))}
-                        secureTextEntry={field === 'password'}
-                        keyboardType={field === 'email' ? 'email-address' : 'default'}
-                        autoCapitalize={field === 'email' || field === 'username' ? 'none' : 'words'}
-                      />
-                    </View>
-                  ))}
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={saving}
-                    onPress={() => void aggiungiUtente()}
-                    style={styles.secondaryButton}
-                  >
-                    <Text style={styles.secondaryButtonText}>{saving ? 'Aggiunta…' : 'Crea e assegna al gruppo'}</Text>
-                  </Pressable>
-                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={saving}
+                  onPress={() => {
+                    setNuovoUtente(utenteVuoto);
+                    setErroreUtenti('');
+                    setMessaggioUtenti('');
+                    setCreazioneUtenteVisibile(true);
+                  }}
+                  style={styles.secondaryButton}
+                >
+                  <Text style={styles.secondaryButtonText}>Crea nuovo utente</Text>
+                </Pressable>
               </View>
               {(erroreUtenti || messaggioUtenti) && (
                 <View style={styles.userFeedback}>
@@ -835,7 +962,7 @@ export default function GruppiScreen() {
                 </View>
               )}
             </>
-          ) : gruppoSelezionato.id_ruolo === 1 ? (
+          ) : gruppoSelezionato.id_ruolo === 1 || gruppoSelezionato.ruolo_nome === 'gestore_gruppi' ? (
             <Text style={styles.helper}>
               La gestione degli utenti e dei ruoli del gruppo è riservata agli amministratori dell’APP.
             </Text>
