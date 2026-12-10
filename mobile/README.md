@@ -44,10 +44,11 @@ i gruppi; l'identificativo numerico univoco viene assegnato automaticamente dal 
 Il creatore con ruolo globale **Gestore gruppi** diventa il primo gestore del gruppo. I gestori
 del gruppo possono modificare i dati del gruppo e creare, modificare ed eliminare gli impegni.
 I gestori possono aggiungere al proprio gruppo account attivi già esistenti, anche se appartengono
-ad altri gruppi, rimuovere membri e invitare nuovi account. I nuovi utenti devono confermare
-l'invito. Gli account disattivati devono essere riattivati dall'amministratore dell'APP prima
-dell'associazione; solo l'amministratore dell'APP può gestire i ruoli e modificare o eliminare
-account. I ruoli del gruppo sono separati dai ruoli globali dell'account: il ruolo
+ad altri gruppi, rimuovere membri e invitare nuovi account. La rimozione revoca anche le
+autorizzazioni esplicite agli impegni del gruppo. I nuovi utenti devono confermare l'invito. Gli
+account disattivati devono essere riattivati dall'amministratore dell'APP prima dell'associazione;
+solo l'amministratore dell'APP può gestire i ruoli e modificare o eliminare account. I ruoli del
+gruppo sono separati dai ruoli globali dell'account: il ruolo
 **Gestore gruppi** nel gruppo consente la gestione di quel gruppo, senza attribuire privilegi di
 amministrazione dell'APP.
 

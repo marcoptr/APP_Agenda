@@ -393,15 +393,20 @@ export default function UtentiGruppoScreen() {
                   <Pressable
                     key={utente.id}
                     accessibilityRole="button"
+                    accessibilityLabel={`Aggiungi ${utente.nome} ${utente.cognome} al gruppo`}
                     disabled={saving || loadingMembri}
                     onPress={() => void aggiungiUtenteEsistente(utente)}
                     style={styles.availableUser}
                   >
                     <View style={styles.availableUserInfo}>
                       <Text style={styles.memberName}>{utente.nome} {utente.cognome}</Text>
-                      <Text style={styles.memberEmail}>{utente.username} · {utente.email}</Text>
+                      <Text style={styles.memberEmail} numberOfLines={1}>
+                        {utente.username} · {utente.email}
+                      </Text>
                     </View>
-                    <Text style={styles.addButtonText}>{saving ? '…' : 'Aggiungi'}</Text>
+                    <View style={styles.addButton}>
+                      <Text style={styles.addButtonText}>{saving ? '…' : '+'}</Text>
+                    </View>
                   </Pressable>
                 ))
               ) : (
@@ -480,16 +485,17 @@ export default function UtentiGruppoScreen() {
                           <Text style={styles.roleBadge}>{membro.ruolo_descrizione}</Text>
                         )}
                       </View>
-                      <Text style={styles.memberEmail}>{membro.email}</Text>
+                      <Text style={styles.memberEmail} numberOfLines={1}>{membro.email}</Text>
                       <Text style={styles.memberStatus}>Stato: {membro.stato.replace('_', ' ')}</Text>
                     </View>
                     <Pressable
                       accessibilityRole="button"
+                      accessibilityLabel={`Rimuovi ${membro.nome} ${membro.cognome} dal gruppo`}
                       disabled={saving}
                       onPress={() => void rimuoviUtente(membro)}
                       style={[styles.removeButton, saving && styles.disabledButton]}
                     >
-                      <Text style={styles.removeButtonText}>Rimuovi</Text>
+                      <Text style={styles.removeButtonText}>−</Text>
                     </Pressable>
                   </View>
                   {(membro.stato === 'in_attesa' || membro.stato === 'rifiutato') && (
@@ -543,7 +549,8 @@ const styles = StyleSheet.create({
   availableUserList: { maxHeight: 280, marginBottom: 14, borderRadius: 8, backgroundColor: '#f8fafc' },
   availableUser: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
   availableUserInfo: { flex: 1 },
-  addButtonText: { color: '#2563eb', fontSize: 13, fontWeight: '700' },
+  addButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: '#dbeafe' },
+  addButtonText: { color: '#2563eb', fontSize: 24, lineHeight: 28, fontWeight: '700' },
   member: { marginBottom: 8, padding: 14, borderRadius: 8, backgroundColor: '#f8fafc' },
   memberHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   memberInfo: { flex: 1 },
@@ -552,8 +559,8 @@ const styles = StyleSheet.create({
   roleBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12, backgroundColor: '#dbeafe', color: '#1d4ed8', fontSize: 11, fontWeight: '700' },
   memberEmail: { marginTop: 4, color: '#64748b', fontSize: 14 },
   memberStatus: { marginTop: 6, color: '#475569', fontSize: 13, textTransform: 'capitalize' },
-  removeButton: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 6, backgroundColor: '#fee2e2' },
-  removeButtonText: { color: '#b91c1c', fontSize: 13, fontWeight: '700' },
+  removeButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: '#fee2e2' },
+  removeButtonText: { color: '#b91c1c', fontSize: 22, lineHeight: 26, fontWeight: '700' },
   resendButton: { alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6, backgroundColor: '#7c3aed' },
   resendButtonText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   empty: { marginTop: 8, color: '#64748b', fontSize: 14 },

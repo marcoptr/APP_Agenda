@@ -727,6 +727,13 @@ switch ($method) {
                 $pdo->rollBack();
                 erroreGruppi(400, 'Assegna prima un altro gestore del gruppo');
             }
+            $stmt = $pdo->prepare(
+                'DELETE au
+                 FROM agenda_impegni_utenti au
+                 JOIN agenda_impegni e ON e.id = au.id_impegno
+                 WHERE e.id_gruppo = :gruppo AND au.id_utente = :utente'
+            );
+            $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtenteGruppo]);
             $stmt = $pdo->prepare('DELETE FROM gruppi_utenti WHERE id_gruppo = :gruppo AND id_utente = :utente');
             $stmt->execute([':gruppo' => $idGruppo, ':utente' => $idUtenteGruppo]);
             $pdo->commit();

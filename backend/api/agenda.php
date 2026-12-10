@@ -423,6 +423,10 @@ switch ($method) {
                  )
                  WHERE e.id IN (" . implode(', ', $placeholderImpegni) . ")
                    AND u.id_ruolo <> 1
+                   AND EXISTS (
+                       SELECT 1 FROM gruppi_utenti gu
+                       WHERE gu.id_gruppo = e.id_gruppo AND gu.id_utente = u.id
+                   )
                  ORDER BY u.nome, u.cognome"
             );
             $stmtInvitati->execute($parametriImpegni);

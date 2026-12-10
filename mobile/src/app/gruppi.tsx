@@ -962,10 +962,6 @@ export default function GruppiScreen() {
                 </View>
               )}
             </>
-          ) : gruppoSelezionato.id_ruolo === 1 || gruppoSelezionato.ruolo_nome === 'gestore_gruppi' ? (
-            <Text style={styles.helper}>
-              La gestione degli utenti e dei ruoli del gruppo è riservata agli amministratori dell’APP.
-            </Text>
           ) : null}
 
           {gruppoSelezionato.link_esterno && puoGestireGruppo ? (
