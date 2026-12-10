@@ -4,6 +4,7 @@ import {
   Alert,
   Image,
   Linking,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -623,27 +624,15 @@ export default function GruppiScreen() {
               setDimensioniIconaWeb(null);
               aggiornaRitaglio({ x: 0, y: 0 });
               setRimuoviIcona(false);
-              setCreazioneVisibile(!creazioneVisibile);
+              setCreazioneVisibile(true);
             }}
             style={styles.primaryButton}
           >
-            <Text style={styles.primaryButtonText}>{creazioneVisibile ? 'Annulla' : 'Nuovo gruppo'}</Text>
+            <Text style={styles.primaryButtonText}>Nuovo gruppo</Text>
           </Pressable>
         )}
         {erroreGruppo ? <Text style={styles.error}>{erroreGruppo}</Text> : null}
         {messaggioGruppo ? <Text style={styles.success}>{messaggioGruppo}</Text> : null}
-
-        {creazioneVisibile && puoCreareGruppi && (
-          <View style={styles.form}>
-            {campoGruppo('Titolo *', 'titolo', 'Nome del gruppo')}
-            {campoGruppo('Descrizione', 'descrizione', 'Descrizione del gruppo', true)}
-            {renderIconaGruppo()}
-            {campoGruppo('Link esterno', 'link_esterno', 'https://...', false, 'url')}
-            <Pressable accessibilityRole="button" disabled={saving} onPress={creaGruppo} style={styles.primaryButton}>
-              <Text style={styles.primaryButtonText}>{saving ? 'Creazione…' : 'Crea gruppo'}</Text>
-            </Pressable>
-          </View>
-        )}
 
         {gruppi.length === 0 ? (
           <Text style={styles.empty}>
@@ -681,6 +670,48 @@ export default function GruppiScreen() {
           </View>
         )}
       </View>
+
+      <Modal
+        visible={creazioneVisibile && puoCreareGruppi}
+        animationType="slide"
+        transparent
+        onRequestClose={() => {
+          if (!saving) setCreazioneVisibile(false);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Nuovo gruppo</Text>
+            <ScrollView style={styles.modalScroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+              <View style={styles.form}>
+                {campoGruppo('Titolo *', 'titolo', 'Nome del gruppo')}
+                {campoGruppo('Descrizione', 'descrizione', 'Descrizione del gruppo', true)}
+                {renderIconaGruppo()}
+                {campoGruppo('Link esterno', 'link_esterno', 'https://...', false, 'url')}
+                {erroreGruppo ? <Text style={styles.error}>{erroreGruppo}</Text> : null}
+              </View>
+            </ScrollView>
+            <View style={styles.modalActions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={saving}
+                onPress={() => setCreazioneVisibile(false)}
+                style={styles.cancelButton}
+              >
+                <Text style={styles.cancelButtonText}>Annulla</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={saving}
+                onPress={creaGruppo}
+                style={[styles.primaryButton, styles.modalPrimaryButton, saving && styles.disabledButton]}
+              >
+                {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryButtonText}>Crea gruppo</Text>}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {gruppoSelezionato && (
         <View style={styles.card}>
@@ -864,6 +895,15 @@ const styles = StyleSheet.create({
   description: { marginTop: 8, color: '#475569', fontSize: 14, lineHeight: 20 },
   linkText: { marginTop: 12, color: '#2563eb', fontSize: 14, fontWeight: '700' },
   form: { gap: 4, marginTop: 12 },
+  modalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16, backgroundColor: 'rgba(15, 23, 42, 0.5)' },
+  modalCard: { width: '100%', maxWidth: 520, maxHeight: '90%', padding: 20, borderRadius: 12, backgroundColor: '#fff' },
+  modalTitle: { marginBottom: 8, color: '#0f172a', fontSize: 20, fontWeight: '700' },
+  modalScroll: { flexShrink: 1 },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 12 },
+  modalPrimaryButton: { marginTop: 0 },
+  cancelButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 8, backgroundColor: '#e2e8f0' },
+  cancelButtonText: { color: '#334155', fontSize: 14, fontWeight: '600' },
+  disabledButton: { opacity: 0.55 },
   label: { marginTop: 8, marginBottom: 5, color: '#334155', fontSize: 14, fontWeight: '600' },
   input: { minHeight: 44, paddingHorizontal: 12, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, color: '#0f172a', fontSize: 15 },
   multiline: { minHeight: 80, paddingTop: 10, textAlignVertical: 'top' },

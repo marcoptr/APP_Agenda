@@ -1,5 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Pressable } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  Pressable,
+} from 'react-native';
+import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config/api';
 import { useAuth } from '../context/AuthContext';
@@ -81,78 +93,91 @@ export default function LoginScreen() {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.card}>
-        <Text style={styles.title}>Benvenuto</Text>
-        <Text style={styles.subtitle}>Accedi al pannello gestionale</Text>
+    <KeyboardAvoidingView
+      style={styles.keyboardAvoiding}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <ScrollView
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
+        <View style={styles.card}>
+          <Text style={styles.title}>{Constants.expoConfig?.name ?? 'Agenda'}</Text>
 
-        {errore ? <Text style={styles.error}>{errore}</Text> : null}
+          {errore ? <Text style={styles.error}>{errore}</Text> : null}
 
-        <Text style={styles.label}>Username o Email</Text>
-        <TextInput
-          style={styles.input}
-          value={username}
-          onChangeText={setUsername}
-          autoCapitalize="none"
-          autoComplete="username"
-          editable={preferenzeCaricate}
-          placeholder="Inserisci username o email"
-        />
+          <Text style={styles.label}>Username o Email</Text>
+          <TextInput
+            style={styles.input}
+            value={username}
+            onChangeText={setUsername}
+            autoCapitalize="none"
+            autoComplete="username"
+            editable={preferenzeCaricate}
+            placeholder="Inserisci username o email"
+            placeholderTextColor="#64748b"
+            returnKeyType="next"
+          />
 
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityState={{
-            checked: ricordaUsername,
-            disabled: !preferenzeCaricate || errorePreferenzeLettura,
-          }}
-          disabled={!preferenzeCaricate || errorePreferenzeLettura}
-          onPress={() => {
-            const nuovoValore = !ricordaUsername;
-            setRicordaUsername(nuovoValore);
-            if (!nuovoValore && preferenzeCaricate && !errorePreferenzeLettura) {
-              AsyncStorage.removeItem(LOGIN_STORAGE_KEY).catch(() => {
-                setErrorePreferenze('Impossibile cancellare lo username salvato.');
-              });
-            }
-          }}
-          style={styles.rememberRow}
-        >
-          <View style={[styles.checkbox, ricordaUsername && styles.checkboxChecked]}>
-            {ricordaUsername ? <Text style={styles.checkboxMark}>✓</Text> : null}
-          </View>
-          <Text style={styles.rememberText}>Ricorda username o email su questo dispositivo</Text>
-        </Pressable>
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{
+              checked: ricordaUsername,
+              disabled: !preferenzeCaricate || errorePreferenzeLettura,
+            }}
+            disabled={!preferenzeCaricate || errorePreferenzeLettura}
+            onPress={() => {
+              const nuovoValore = !ricordaUsername;
+              setRicordaUsername(nuovoValore);
+              if (!nuovoValore && preferenzeCaricate && !errorePreferenzeLettura) {
+                AsyncStorage.removeItem(LOGIN_STORAGE_KEY).catch(() => {
+                  setErrorePreferenze('Impossibile cancellare lo username salvato.');
+                });
+              }
+            }}
+            style={styles.rememberRow}
+          >
+            <View style={[styles.checkbox, ricordaUsername && styles.checkboxChecked]}>
+              {ricordaUsername ? <Text style={styles.checkboxMark}>✓</Text> : null}
+            </View>
+            <Text style={styles.rememberText}>Ricorda username o email su questo dispositivo</Text>
+          </Pressable>
 
-        <Text style={styles.label}>Password</Text>
-        <TextInput
-          style={styles.input}
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          autoComplete="current-password"
-          placeholder="Inserisci la password"
-        />
+          <Text style={styles.label}>Password</Text>
+          <TextInput
+            style={styles.input}
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoComplete="current-password"
+            placeholder="Inserisci la password"
+            placeholderTextColor="#64748b"
+            returnKeyType="done"
+            onSubmitEditing={() => void handleLogin()}
+          />
 
-        <TouchableOpacity style={styles.button} onPress={handleLogin} disabled={loading}>
-          {loading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.buttonText}>Accedi</Text>
-          )}
-        </TouchableOpacity>
-        {errorePreferenze ? <Text style={styles.preferenceError}>{errorePreferenze}</Text> : null}
-      </View>
-    </View>
+          <TouchableOpacity style={styles.button} onPress={handleLogin} disabled={loading}>
+            {loading ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.buttonText}>Accedi</Text>
+            )}
+          </TouchableOpacity>
+          {errorePreferenze ? <Text style={styles.preferenceError}>{errorePreferenze}</Text> : null}
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f1f5f9', padding: 20 },
+  keyboardAvoiding: { flex: 1 },
+  container: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f1f5f9', padding: 20 },
   card: { width: '100%', maxWidth: 400, backgroundColor: '#fff', padding: 24, borderRadius: 12, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 10, elevation: 4 },
-  title: { fontSize: 26, fontWeight: 'bold', color: '#0f172a', marginBottom: 4 },
-  subtitle: { fontSize: 14, color: '#64748b', marginBottom: 20 },
+  title: { fontSize: 26, fontWeight: 'bold', color: '#0f172a', marginBottom: 20 },
   label: { fontSize: 14, fontWeight: '600', color: '#334155', marginBottom: 6 },
-  input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 12, marginBottom: 16, fontSize: 16 },
+  input: { minHeight: 48, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 12, marginBottom: 16, backgroundColor: '#fff', color: '#0f172a', fontSize: 16 },
   rememberRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: -4, marginBottom: 16 },
   checkbox: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#94a3b8', borderRadius: 4, backgroundColor: '#fff' },
   checkboxChecked: { borderColor: '#2563eb', backgroundColor: '#2563eb' },

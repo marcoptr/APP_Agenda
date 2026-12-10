@@ -62,7 +62,7 @@ function IconaGruppoAgenda({ gruppo }: { gruppo: AgendaGroup }) {
       {iconUri ? (
         <Image source={{ uri: iconUri }} style={styles.groupIconImage} resizeMode="cover" />
       ) : (
-        <Text style={styles.groupIconText}>{gruppo.icona || '👥'}</Text>
+        <Text style={styles.groupIconText}>?</Text>
       )}
     </View>
   );
@@ -695,8 +695,7 @@ export default function AgendaScreen() {
           <View style={styles.titleContent}>
             <Text style={styles.title}>Agenda</Text>
             {gruppoAttivo && (
-              <>
-                <Text style={styles.groupSeparator}>–</Text>
+              <View style={styles.groupInfoRow}>
                 <View style={styles.activeGroupSummary}>
                   {gruppoAttivo.link_esterno ? (
                     <Pressable
@@ -731,14 +730,9 @@ export default function AgendaScreen() {
                     <Text style={styles.changeGroupText}>Cambia gruppo</Text>
                   </Pressable>
                 )}
-              </>
+              </View>
             )}
           </View>
-          {puoGestireAgenda && (
-            <Pressable accessibilityRole="button" onPress={apriNuovo} style={styles.primaryButton}>
-              <Text style={styles.primaryButtonText}>Nuovo impegno</Text>
-            </Pressable>
-          )}
         </View>
 
         {errore ? <Text style={styles.error}>{errore}</Text> : null}
@@ -762,7 +756,7 @@ export default function AgendaScreen() {
                       resizeMode="cover"
                     />
                   ) : (
-                    <Text style={styles.groupIconText}>{gruppo.icona || '👥'}</Text>
+                    <Text style={styles.groupIconText}>?</Text>
                   )}
                 </View>
                 <Text style={styles.groupSelectorName}>{gruppo.titolo}</Text>
@@ -774,6 +768,13 @@ export default function AgendaScreen() {
                 <Text style={styles.manageGroupsText}>Gestisci gruppi</Text>
               </Pressable>
             )}
+          </View>
+        )}
+        {puoGestireAgenda && (
+          <View style={styles.headerActionRow}>
+            <Pressable accessibilityRole="button" onPress={apriNuovo} style={styles.primaryButton}>
+              <Text style={styles.primaryButtonText}>Nuovo impegno</Text>
+            </Pressable>
           </View>
         )}
       </View>
@@ -1068,11 +1069,11 @@ export default function AgendaScreen() {
 const styles = StyleSheet.create({
   container: { flexGrow: 1, alignItems: 'center', gap: 16, padding: 16, backgroundColor: '#f1f5f9' },
   card: { width: '100%', maxWidth: 760, padding: 20, borderRadius: 12, backgroundColor: '#fff', elevation: 3 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  titleContent: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  titleRow: { gap: 10 },
+  titleContent: { minWidth: 0, gap: 6 },
   title: { color: '#0f172a', fontSize: 22, fontWeight: '700' },
-  activeGroupSummary: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 6 },
-  groupSeparator: { color: '#64748b', fontSize: 18 },
+  groupInfoRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  activeGroupSummary: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   activeGroupIcon: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderRadius: 6 },
   groupIconLink: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: '#eff6ff' },
   groupIconImage: { width: '100%', height: '100%' },
@@ -1080,6 +1081,7 @@ const styles = StyleSheet.create({
   activeGroupName: { flexShrink: 1, color: '#475569', fontSize: 14, fontWeight: '600' },
   changeGroupButton: { paddingVertical: 6, paddingHorizontal: 8 },
   changeGroupText: { color: '#2563eb', fontSize: 13, fontWeight: '700' },
+  headerActionRow: { alignItems: 'flex-end' },
   description: { marginTop: 6, color: '#64748b', fontSize: 14, lineHeight: 20 },
   primaryButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 8, backgroundColor: '#2563eb' },
   primaryButtonText: { color: '#fff', fontSize: 14, fontWeight: '700' },
@@ -1112,8 +1114,8 @@ const styles = StyleSheet.create({
   selectedEventDot: { backgroundColor: '#fff' },
   listTitle: { color: '#0f172a', fontSize: 18, fontWeight: '700' },
   loader: { marginVertical: 24 },
-  eventCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
-  eventInfo: { flex: 1, minWidth: 0 },
+  eventCard: { flexDirection: 'column', alignItems: 'stretch', gap: 10, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
+  eventInfo: { minWidth: 0 },
   eventTitle: { color: '#0f172a', fontSize: 16, fontWeight: '700' },
   eventGroup: { marginTop: 4, color: '#475569', fontSize: 13, fontWeight: '600' },
   eventSchedule: { marginTop: 4, color: '#334155', fontSize: 13 },
@@ -1124,7 +1126,7 @@ const styles = StyleSheet.create({
   inviteeButtonText: { color: '#2563eb', fontSize: 13, fontWeight: '600' },
   inviteeList: { gap: 3, marginTop: 4, padding: 8, borderRadius: 6, backgroundColor: '#f8fafc' },
   inviteeText: { color: '#475569', fontSize: 13 },
-  eventActions: { gap: 6 },
+  eventActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   editButton: { alignItems: 'center', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 6, backgroundColor: '#0284c7' },
   deleteButton: { alignItems: 'center', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 6, backgroundColor: '#dc2626' },
   actionText: { color: '#fff', fontSize: 12, fontWeight: '600' },

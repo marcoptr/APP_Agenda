@@ -64,7 +64,7 @@ function RootNavigator() {
     if (!utente && !inLogin && !inConfermaAccount) {
       router.replace('/login');
     } else if (utente && inLogin) {
-      router.replace('/');
+      router.replace(isAdmin ? '/' : '/agenda');
     } else if (
       utente
       && segments[0] === 'utenti-gruppo'
@@ -171,7 +171,7 @@ function RootNavigator() {
         animationType="fade"
         onRequestClose={() => setMenuVisibile(false)}
       >
-        <View style={styles.menuOverlay}>
+        <SafeAreaView style={styles.menuOverlay} edges={['top', 'bottom']}>
           <View style={styles.menuPanel}>
             <View style={styles.menuHeading}>
               <Text style={styles.menuTitle}>Menu</Text>
@@ -239,7 +239,7 @@ function RootNavigator() {
             onPress={() => setMenuVisibile(false)}
             style={styles.menuBackdrop}
           />
-        </View>
+        </SafeAreaView>
       </Modal>
     </SafeAreaView>
   );
