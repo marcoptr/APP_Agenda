@@ -122,6 +122,15 @@ function descrizioneRuoloGruppo(ruolo: Pick<Ruolo, 'nome' | 'descrizione'> | nul
   return ruolo.nome === 'admin' ? 'Gestore gruppi' : ruolo.descrizione;
 }
 
+function urlEsternoValido(value: string): boolean {
+  try {
+    const url = new URL(value.trim());
+    return ['http:', 'https:'].includes(url.protocol) && Boolean(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export default function GruppiScreen() {
   const { token, utente, gruppoAttivoId, impostaGruppoAttivo } = useAuth();
   const router = useRouter();
@@ -552,7 +561,19 @@ export default function GruppiScreen() {
     keyboardType?: 'default' | 'numeric' | 'url',
   ) => (
     <View>
-      <Text style={styles.label}>{label}</Text>
+      <View style={styles.fieldLabelRow}>
+        <Text style={styles.label}>{label}</Text>
+        {campo === 'link_esterno' && urlEsternoValido(gruppo.link_esterno) && (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Apri risorsa esterna"
+            onPress={() => void Linking.openURL(gruppo.link_esterno.trim())}
+            style={styles.externalLinkButton}
+          >
+            <Text style={styles.externalLinkIcon}>↗</Text>
+          </Pressable>
+        )}
+      </View>
       <TextInput
         style={[styles.input, multiline && styles.multiline]}
         value={gruppo[campo]}
@@ -964,11 +985,6 @@ export default function GruppiScreen() {
             </>
           ) : null}
 
-          {gruppoSelezionato.link_esterno && puoGestireGruppo ? (
-            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(gruppoSelezionato.link_esterno!)}>
-              <Text style={styles.linkText}>Apri risorsa esterna ↗</Text>
-            </Pressable>
-          ) : null}
           {gruppoSelezionato.id_ruolo !== null && (
             <Pressable
               accessibilityRole="button"
@@ -1028,6 +1044,9 @@ const styles = StyleSheet.create({
   cancelButtonText: { color: '#334155', fontSize: 14, fontWeight: '600' },
   disabledButton: { opacity: 0.55 },
   label: { marginTop: 8, marginBottom: 5, color: '#334155', fontSize: 14, fontWeight: '600' },
+  fieldLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  externalLinkButton: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  externalLinkIcon: { color: '#2563eb', fontSize: 20, fontWeight: '700' },
   input: { minHeight: 44, paddingHorizontal: 12, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, color: '#0f172a', fontSize: 15 },
   multiline: { minHeight: 80, paddingTop: 10, textAlignVertical: 'top' },
   iconPreview: { width: 120, height: 120, alignSelf: 'center', marginBottom: 8, borderRadius: 12, backgroundColor: '#e2e8f0' },

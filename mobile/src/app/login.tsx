@@ -25,6 +25,7 @@ export default function LoginScreen() {
   const [errorePreferenzeLettura, setErrorePreferenzeLettura] = useState(false);
   const [errorePreferenze, setErrorePreferenze] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordVisibile, setPasswordVisibile] = useState(false);
   const [errore, setErrore] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -83,6 +84,7 @@ export default function LoginScreen() {
         setErrore(data.error || 'Errore durante il login');
       } else {
         setPassword('');
+        setPasswordVisibile(false);
         login(data.utente, data.token);
       }
     } catch {
@@ -109,7 +111,7 @@ export default function LoginScreen() {
 
           <Text style={styles.label}>Username o Email</Text>
           <TextInput
-            style={styles.input}
+            style={[styles.input, styles.usernameInput]}
             value={username}
             onChangeText={setUsername}
             autoCapitalize="none"
@@ -119,6 +121,32 @@ export default function LoginScreen() {
             placeholderTextColor="#64748b"
             returnKeyType="next"
           />
+
+          <Text style={styles.label}>Password</Text>
+          <View style={styles.passwordInputRow}>
+            <TextInput
+              style={styles.passwordInput}
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry={!passwordVisibile}
+              autoComplete="current-password"
+              placeholder="Inserisci la password"
+              placeholderTextColor="#64748b"
+              returnKeyType="done"
+              onSubmitEditing={() => void handleLogin()}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={passwordVisibile ? 'Nascondi password' : 'Mostra password'}
+              onPress={() => setPasswordVisibile((visibile) => !visibile)}
+              style={styles.passwordVisibilityButton}
+            >
+              <View style={styles.eyeIcon}>
+                <View style={styles.eyePupil} />
+                {!passwordVisibile && <View style={styles.eyeSlash} />}
+              </View>
+            </Pressable>
+          </View>
 
           <Pressable
             accessibilityRole="checkbox"
@@ -144,19 +172,6 @@ export default function LoginScreen() {
             <Text style={styles.rememberText}>Ricorda username o email su questo dispositivo</Text>
           </Pressable>
 
-          <Text style={styles.label}>Password</Text>
-          <TextInput
-            style={styles.input}
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            autoComplete="current-password"
-            placeholder="Inserisci la password"
-            placeholderTextColor="#64748b"
-            returnKeyType="done"
-            onSubmitEditing={() => void handleLogin()}
-          />
-
           <TouchableOpacity style={styles.button} onPress={handleLogin} disabled={loading}>
             {loading ? (
               <ActivityIndicator color="#fff" />
@@ -178,7 +193,14 @@ const styles = StyleSheet.create({
   title: { fontSize: 26, fontWeight: 'bold', color: '#0f172a', marginBottom: 20 },
   label: { fontSize: 14, fontWeight: '600', color: '#334155', marginBottom: 6 },
   input: { minHeight: 48, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 12, marginBottom: 16, backgroundColor: '#fff', color: '#0f172a', fontSize: 16 },
-  rememberRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: -4, marginBottom: 16 },
+  usernameInput: { marginBottom: 10 },
+  passwordInputRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', marginBottom: 8, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, backgroundColor: '#fff' },
+  passwordInput: { flex: 1, minWidth: 0, minHeight: 46, paddingHorizontal: 12, color: '#0f172a', fontSize: 16 },
+  passwordVisibilityButton: { width: 48, height: 46, alignItems: 'center', justifyContent: 'center' },
+  eyeIcon: { width: 20, height: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#475569', borderRadius: 10 },
+  eyePupil: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#475569' },
+  eyeSlash: { position: 'absolute', width: 24, height: 2, backgroundColor: '#475569', transform: [{ rotate: '-35deg' }] },
+  rememberRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
   checkbox: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#94a3b8', borderRadius: 4, backgroundColor: '#fff' },
   checkboxChecked: { borderColor: '#2563eb', backgroundColor: '#2563eb' },
   checkboxMark: { color: '#fff', fontSize: 14, fontWeight: '700', lineHeight: 18 },
